@@ -7,7 +7,7 @@ load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 EMBED_MODEL = "gemini-embedding-001"
-TOP_K = 6
+TOP_K = 5
 
 db = chromadb.PersistentClient(path="chroma_db")
 collection = db.get_collection(name="course_docs")
