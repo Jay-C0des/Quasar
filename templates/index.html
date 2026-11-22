@@ -104,9 +104,7 @@
             color: #8a8f98;
         }
     </style>
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js">
-        mermaid.initialize({ startOnLoad: false, theme: "dark" });
-    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
 </head>
 
 <body>
@@ -184,26 +182,28 @@
 </div>
 
 <script>
-
 document.getElementById("styleSelect").addEventListener("change", (e) => {
     document.getElementById("customBox").style.display =
         e.target.value === "custom" ? "block" : "none";
 });
+
 function styleCitations(html) {
     return html.replace(
         /\(([^()]*?\.pdf,\s*p\.\s*\d+(?:,\s*p\.\s*\d+)*)\)/g,
         '<span class="citation"><em>($1)</em></span>'
     );
 }
+
 async function askGemini() {
     const prompt = document.getElementById("prompt").value;
     const model = document.getElementById("modelSelect").value;
     const mode = document.getElementById("modeSelect").value;
+    const style = document.getElementById("styleSelect").value;
+    const custom = document.getElementById("customText").value;
     const button = document.getElementById("askButton");
     const responseDiv = document.getElementById("response");
     const resultCard = document.getElementById("resultCard");
     const usedModel = document.getElementById("usedModel");
-    const style = document.getElementById("styleSelect").value;
 
     if (!prompt.trim()) {
         alert("Please enter a prompt.");
@@ -221,26 +221,23 @@ async function askGemini() {
         const response = await fetch(mode, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt, model, style })
+            body: JSON.stringify({ prompt, model, style, custom })
         });
 
         const raw = await response.text();
         let data;
         try {
-            const raw = await response.text();
-            let data;
-            try {
-                data = JSON.parse(raw);
-            } catch (e) {
-                throw new Error(`Server returned non-JSON (status ${response.status}): ${raw.slice(0, 120)}`);
-            }
+            data = JSON.parse(raw);
+        } catch (e) {
+            throw new Error(`Server returned non-JSON (status ${response.status}): ${raw.slice(0, 120)}`);
+        }
 
         if (!response.ok) {
-            responseDiv.className = "error-text";
             throw new Error(data.error || "Something went wrong.");
         }
 
         responseDiv.innerHTML = styleCitations(marked.parse(data.response));
+
         const mermaidBlocks = responseDiv.querySelectorAll("pre code.language-mermaid");
         for (const block of mermaidBlocks) {
             const pre = block.parentElement;
@@ -254,7 +251,7 @@ async function askGemini() {
         }
 
         if (data.sources && data.sources.length) {
-            responseDiv.innerHTML += `<p class="text-secondary mt-3 mb-0"><small>Pages used: ${data.sources.join(", ")}</small></p>`;
+            responseDiv.innerHTML += `<p class="text-secondary mt-3 mb-0"><small class="citation"><em>Pages used: ${data.sources.join(", ")}</em></small></p>`;
         }
 
     } catch (error) {
@@ -266,13 +263,14 @@ async function askGemini() {
     button.innerText = "Ask Gemini";
 }
 
-document.addEventListener('mousemove', (e) => {
+document.addEventListener("mousemove", (e) => {
     const x = (e.clientX / window.innerWidth) * 100;
     const y = (e.clientY / window.innerHeight) * 100;
-    document.body.style.backgroundImage = 
+    document.body.style.backgroundImage =
         `radial-gradient(circle at ${x}% ${y}%, #1e1b4b 0%, #111318 50%)`;
 });
 
+mermaid.initialize({ startOnLoad: false, theme: "dark" });
 </script>
 
 </body>
