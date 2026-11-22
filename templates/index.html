@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini Playground</title>
+    <link
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        rel="stylesheet"
+    >
+    <link rel="apple-touch-icon" sizes="180x180" href="../static/favicon/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../static/favicon/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../static/favicon/favicon-16x16.png">
+    <link rel="manifest" href="../static/favicon/site.webmanifest">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        body {
+            background: #111318;
+            color: #f1f1f1;
+            min-height: 100vh;
+            background-image: radial-gradient(circle at 50% 50%, #1e1b4b 0%, #111318 50%);
+        }
+        .container {
+            max-width: min(1100px, 92vw);
+            margin: 0 auto;
+        }       
+        .card {
+            background: #1c1f25;
+            color: white;
+            border: 1px solid #30343d;
+            border-radius: 16px;
+        }
+        textarea {
+            background: #13151a !important;
+            color: white !important;
+            border: 1px solid #353942 !important;
+        }
+        textarea::placeholder { color: #888 !important; }
+        select {
+            background: #13151a !important;
+            color: white !important;
+            border: 1px solid #353942 !important;
+        }
+        #response {
+            white-space: pre-wrap;
+            line-height: 1.7;
+            font-size: clamp(0.95rem, 0.4vw + 0.8rem, 1.2rem);
+        }
+        .btn-primary {
+            background: #7358e8;
+            border: none;
+        }
+        .model-badge {
+            font-size: 0.75rem;
+            background: #2a2d35;
+            color: #aaa;
+            padding: 3px 10px;
+            border-radius: 20px;
+        }
+        .error-text { 
+            color: #ff6b6b; 
+        }
+        #response h1, #response h2, #response h3, #response h4 {
+            color: #c4b5fd;
+            margin-top: 1rem;
+        }
+        #response code {
+            background: #0d0f14;
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: #a78bfa;
+            font-size: 0.9em;
+        }
+        #response pre {
+            background: #0d0f14;
+            padding: 1rem;
+            border-radius: 8px;
+            overflow-x: auto;
+            border: 1px solid #2a2d35;
+        }
+        #response pre code {
+            background: none;
+            padding: 0;
+            color: #e2e8f0;
+        }
+        #response hr {
+            border-color: #30343d;
+        }
+        #response strong { color: #e2e8f0; }
+        #response ul, #response ol { padding-left: 1.5rem; }
+        html {
+            font-size: clamp(14px, 0.6vw + 12px, 20px);
+        }
+        h1 {
+            font-size: clamp(1.8rem, 3vw + 1rem, 3.5rem) !important;
+        }
+        textarea, select, .btn, .form-label {
+            font-size: 1rem;
+        }
+        .card {
+            padding: clamp(1rem, 2vw, 2rem) !important;
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js">
+        mermaid.initialize({ startOnLoad: false, theme: "dark" });
+    </script>
+</head>
+
+<body>
+<div class="container py-5">
+
+    <h1 class="fw-bold mb-2" style="text-align: center;">✨ Quasar ✨</h1>
+    <p class="text-secondary" style="text-align: center;">A simple interface powered by Google's Gemini API.</p>
+
+    <div class="card p-4 mt-4">
+        <label class="form-label text-secondary mb-1">Answer mode 📚</label>
+        <select class="form-select mb-3" id="modeSelect">
+            <option value="/ask" selected>Plain Gemini (general knowledge)</option>
+            <option value="/ask-docs">Course notes only (RAG)</option>
+        </select>
+
+        <!-- Prompts -->
+        <label class="form-label text-secondary mb-1">Style ✍️</label>
+        <select class="form-select mb-3" id="styleSelect">
+            <option value="standard" selected>Standard answer</option>
+            <option value="eli5">Explain like I'm 5</option>
+            <option value="summary">Bullet summary</option>
+            <option value="quiz">Quiz me</option>
+            <option value="exam">Exam-style answer</option>
+            <option value="diagram">Diagram</option>
+        </select>
+        <!-- Model Selector -->
+        <label class="form-label text-secondary mb-1">Model 🤖</label>
+        <select class="form-select mb-3" id="modelSelect">
+            <option value="gemini-3.5-flash-lite" selected>
+                gemini-3.5-flash-lite — Fastest, lightest. Best for simple Q&amp;A, translations, quick tasks.
+            </option>
+            <option value="gemini-3.1-flash-lite">
+                gemini-3.1-flash-lite — Slightly older lite. Good for basic agentic tasks and data processing.
+            </option>
+            <option value="gemini-3.6-flash">
+                gemini-3.6-flash — Balanced speed + smarts. Good for general use, multimodal tasks.
+            </option>
+            <option value="gemini-3.8-flash">
+                gemini-3.8-flash — Most capable free model. Best for complex reasoning, coding, long tasks.
+            </option>
+        </select>
+
+        <label class="form-label text-secondary mb-1">Write The Prompt Below 👇</label>
+        <textarea
+            id="prompt"
+            class="form-control mb-3"
+            rows="5"
+            placeholder="Ask Gemini anything..."
+        ></textarea>
+
+        <button
+            class="btn btn-primary"
+            onclick="askGemini()"
+            id="askButton"
+        >
+            Ask Gemini
+        </button>
+
+    </div>
+
+    <div class="card p-4 mt-4" id="resultCard" style="display:none">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="mb-0">Response</h5>
+            <span class="model-badge" id="usedModel"></span>
+        </div>
+        <div id="response"></div>
+    </div>
+
+</div>
+
+<script>
+async function askGemini() {
+    const prompt = document.getElementById("prompt").value;
+    const model = document.getElementById("modelSelect").value;
+    const mode = document.getElementById("modeSelect").value;
+    const button = document.getElementById("askButton");
+    const responseDiv = document.getElementById("response");
+    const resultCard = document.getElementById("resultCard");
+    const usedModel = document.getElementById("usedModel");
+    const style = document.getElementById("styleSelect").value;
+
+    if (!prompt.trim()) {
+        alert("Please enter a prompt.");
+        return;
+    }
+
+    button.disabled = true;
+    button.innerText = "Thinking...";
+    resultCard.style.display = "block";
+    responseDiv.className = "";
+    responseDiv.innerText = "Generating response...";
+    usedModel.innerText = mode === "/ask-docs" ? "course notes (RAG)" : model;
+
+    try {
+        const response = await fetch(mode, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt, model, style })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            responseDiv.className = "error-text";
+            throw new Error(data.error || "Something went wrong.");
+        }
+
+        responseDiv.innerHTML = marked.parse(data.response);
+        const mermaidBlocks = responseDiv.querySelectorAll("pre code.language-mermaid");
+        for (const block of mermaidBlocks) {
+            const pre = block.parentElement;
+            const container = document.createElement("div");
+            container.className = "mermaid";
+            container.textContent = block.textContent;
+            pre.replaceWith(container);
+        }
+        if (mermaidBlocks.length) {
+            await mermaid.run({ nodes: responseDiv.querySelectorAll(".mermaid") });
+        }
+
+        if (data.sources && data.sources.length) {
+            responseDiv.innerHTML += `<p class="text-secondary mt-3 mb-0"><small>Pages used: ${data.sources.join(", ")}</small></p>`;
+        }
+
+    } catch (error) {
+        responseDiv.className = "error-text";
+        responseDiv.innerText = "Error: " + error.message;
+    }
+
+    button.disabled = false;
+    button.innerText = "Ask Gemini";
+}
+
+document.addEventListener('mousemove', (e) => {
+    const x = (e.clientX / window.innerWidth) * 100;
+    const y = (e.clientY / window.innerHeight) * 100;
+    document.body.style.backgroundImage = 
+        `radial-gradient(circle at ${x}% ${y}%, #1e1b4b 0%, #111318 50%)`;
+});
+
+</script>
+
+</body>
+</html>
