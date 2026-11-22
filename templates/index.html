@@ -122,6 +122,7 @@
         <!-- Prompts -->
         <label class="form-label text-secondary mb-1">Style ✍️</label>
         <select class="form-select mb-3" id="styleSelect">
+            <option value="custom">Custom instructions</option>
             <option value="standard" selected>Standard answer</option>
             <option value="eli5">Explain like I'm 5</option>
             <option value="summary">Bullet summary</option>
@@ -129,6 +130,11 @@
             <option value="exam">Exam-style answer</option>
             <option value="diagram">Diagram</option>
         </select>
+        <div id="customBox" style="display:none">
+            <label class="form-label text-secondary mb-1">Your instructions ✏️</label>
+            <textarea id="customText" class="form-control mb-3" rows="2"
+                placeholder="e.g. explain in a table with 3 columns"></textarea>
+        </div>
         <!-- Model Selector -->
         <label class="form-label text-secondary mb-1">Model 🤖</label>
         <select class="form-select mb-3" id="modelSelect">
@@ -146,7 +152,7 @@
             </option>
         </select>
 
-        <label class="form-label text-secondary mb-1">Write The Prompt Below 👇</label>
+        <label class="form-label text-secondary mb-1">Write The Topics Below 👇</label>
         <textarea
             id="prompt"
             class="form-control mb-3"
@@ -175,6 +181,11 @@
 </div>
 
 <script>
+
+document.getElementById("styleSelect").addEventListener("change", (e) => {
+    document.getElementById("customBox").style.display =
+        e.target.value === "custom" ? "block" : "none";
+});
 async function askGemini() {
     const prompt = document.getElementById("prompt").value;
     const model = document.getElementById("modelSelect").value;
@@ -201,7 +212,7 @@ async function askGemini() {
         const response = await fetch(mode, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt, model, style })
+            body: JSON.stringify({ prompt, model, style, custom: document.getElementById("customText").value })
         });
 
         const data = await response.json();

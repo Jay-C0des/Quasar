@@ -84,8 +84,8 @@ def ask_docs():
             return jsonify({"error": "Prompt cannot be empty"}), 400
 
         style = data.get("style", "standard")
-        text, hits = rag_answer(prompt, style)
-        pages = sorted({h["page"] for h in hits})
+        custom = data.get("custom", "")
+        text, hits = rag_answer(prompt, style, custom)
 
         return jsonify({
             "response": text,
