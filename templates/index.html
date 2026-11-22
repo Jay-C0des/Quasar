@@ -13,6 +13,7 @@
     <link rel="icon" type="image/png" sizes="16x16" href="../static/favicon/favicon-16x16.png">
     <link rel="manifest" href="../static/favicon/site.webmanifest">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
     <style>
         body {
             background: #111318;
@@ -23,12 +24,13 @@
         .container {
             max-width: min(1100px, 92vw);
             margin: 0 auto;
-        }       
+        }
         .card {
             background: #1c1f25;
             color: white;
             border: 1px solid #30343d;
             border-radius: 16px;
+            padding: clamp(1rem, 2vw, 2rem) !important;
         }
         textarea {
             background: #13151a !important;
@@ -57,8 +59,8 @@
             padding: 3px 10px;
             border-radius: 20px;
         }
-        .error-text { 
-            color: #ff6b6b; 
+        .error-text {
+            color: #ff6b6b;
         }
         #response h1, #response h2, #response h3, #response h4 {
             color: #c4b5fd;
@@ -88,6 +90,9 @@
         }
         #response strong { color: #e2e8f0; }
         #response ul, #response ol { padding-left: 1.5rem; }
+        #response .citation {
+            color: #8a8f98;
+        }
         html {
             font-size: clamp(14px, 0.6vw + 12px, 20px);
         }
@@ -97,14 +102,7 @@
         textarea, select, .btn, .form-label {
             font-size: 1rem;
         }
-        .card {
-            padding: clamp(1rem, 2vw, 2rem) !important;
-        }
-        #response .citation {
-            color: #8a8f98;
-        }
     </style>
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
 </head>
 
 <body>
@@ -120,7 +118,6 @@
             <option value="/ask-docs">EPH Course notes only (RAG)</option>
         </select>
 
-        <!-- Prompts -->
         <label class="form-label text-secondary mb-1">Style ✍️</label>
         <select class="form-select mb-3" id="styleSelect">
             <option value="custom">Custom instructions</option>
@@ -136,7 +133,7 @@
             <textarea id="customText" class="form-control mb-3" rows="2"
                 placeholder="e.g. explain in a table with 3 columns"></textarea>
         </div>
-        <!-- Model Selector -->
+
         <label class="form-label text-secondary mb-1">Model 🤖</label>
         <select class="form-select mb-3" id="modelSelect">
             <option value="gemini-3.5-flash-lite" selected>
@@ -161,14 +158,9 @@
             placeholder="Ask Gemini anything..."
         ></textarea>
 
-        <button
-            class="btn btn-primary"
-            onclick="askGemini()"
-            id="askButton"
-        >
+        <button class="btn btn-primary" onclick="askGemini()" id="askButton">
             Ask Gemini
         </button>
-
     </div>
 
     <div class="card p-4 mt-4" id="resultCard" style="display:none">
@@ -182,6 +174,8 @@
 </div>
 
 <script>
+mermaid.initialize({ startOnLoad: false, theme: "dark" });
+
 document.getElementById("styleSelect").addEventListener("change", (e) => {
     document.getElementById("customBox").style.display =
         e.target.value === "custom" ? "block" : "none";
@@ -269,8 +263,6 @@ document.addEventListener("mousemove", (e) => {
     document.body.style.backgroundImage =
         `radial-gradient(circle at ${x}% ${y}%, #1e1b4b 0%, #111318 50%)`;
 });
-
-mermaid.initialize({ startOnLoad: false, theme: "dark" });
 </script>
 
 </body>
