@@ -1,6 +1,7 @@
 import os
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 import chromadb
 
 load_dotenv()
@@ -13,7 +14,11 @@ db = chromadb.PersistentClient(path="chroma_db")
 collection = db.get_collection(name="course_docs")
 
 def embed_query(text):
-    result = client.models.embed_content(model=EMBED_MODEL, contents=text)
+    result = client.models.embed_content(
+        model=EMBED_MODEL,
+        contents=text,
+        config=types.EmbedContentConfig(http_options=types.HttpOptions(timeout=20000)),
+    )
     return result.embeddings[0].values
 
 def retrieve(question, k=TOP_K):

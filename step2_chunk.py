@@ -30,13 +30,8 @@ def chunk_pages(pages, source):
     return chunks
 
 if __name__ == "__main__":
-    path = "data/unit1_semiconductor.pdf"
-    pages = load_pdf(path)
-    chunks = chunk_pages(pages, source="unit1_semiconductor.pdf")
-
-    print("Pages with text:", len(pages))
-    print("Total chunks:", len(chunks))
-    print("\n--- First chunk ---")
-    print(chunks[0])
-    print("\n--- Chunk 5 (check overlap) ---")
-    print(chunks[5])
+    import glob, os
+    for path in sorted(glob.glob("data/*.pdf")):
+        pages = load_pdf(path)
+        chunks = chunk_pages(pages, source=os.path.basename(path))
+        print(f"{os.path.basename(path)}: {len(pages)} pages, {len(chunks)} chunks")
