@@ -1,4 +1,5 @@
 import os
+import time
 from dotenv import load_dotenv
 from google import genai
 from step4_retrieve import retrieve
@@ -60,13 +61,23 @@ REQUEST: {question}
 ANSWER:"""
 
 def answer(question, style="standard", custom_instruction=""):
+    t0 = time.time()
     hits = retrieve(question)
+    print(f"[timing] retrieve: {time.time()-t0:.1f}s", flush=True)
+
     prompt = build_prompt(question, hits, style, custom_instruction)
+
+    t1 = time.time()
     response = client.models.generate_content(
         model=GEN_MODEL,
         contents=prompt,
-        config=types.GenerateContentConfig(temperature=0.2, max_output_tokens=1500),
+        config=types.GenerateContentConfig(
+            temperature=0.2,
+            max_output_tokens=1500,
+            http_options=types.HttpOptions(timeout=60000),  # 60 seconds, in milliseconds
+        ),
     )
+    print(f"[timing] gemini: {time.time()-t1:.1f}s", flush=True)
     return response.text, hits
 
 if __name__ == "__main__":
