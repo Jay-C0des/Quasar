@@ -224,7 +224,13 @@ async function askGemini() {
             body: JSON.stringify({ prompt, model, style })
         });
 
-        const data = await response.json();
+        const raw = await response.text();
+        let data;
+        try {
+            data = JSON.parse(raw);
+        } catch (e) {
+            throw new Error(`Server returned non-JSON (status ${response.status}): ${raw.slice(0, 200)}`);
+        }
 
         if (!response.ok) {
             responseDiv.className = "error-text";

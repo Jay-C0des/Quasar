@@ -65,7 +65,7 @@ def answer(question, style="standard", custom_instruction=""):
     response = client.models.generate_content(
         model=GEN_MODEL,
         contents=prompt,
-        config=types.GenerateContentConfig(temperature=0.2),
+        config=types.GenerateContentConfig(temperature=0.2, max_output_tokens=1500),
     )
     return response.text, hits
 
