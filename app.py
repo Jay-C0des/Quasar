@@ -85,7 +85,9 @@ def ask_docs():
 
         style = data.get("style", "standard")
         custom = data.get("custom", "")
+
         text, hits = rag_answer(prompt, style, custom)
+        pages = sorted({f"{h['source']} p.{h['page']}" for h in hits})
 
         return jsonify({
             "response": text,

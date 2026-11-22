@@ -100,6 +100,9 @@
         .card {
             padding: clamp(1rem, 2vw, 2rem) !important;
         }
+        #response .citation {
+            color: #8a8f98;
+        }
     </style>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js">
         mermaid.initialize({ startOnLoad: false, theme: "dark" });
@@ -186,6 +189,12 @@ document.getElementById("styleSelect").addEventListener("change", (e) => {
     document.getElementById("customBox").style.display =
         e.target.value === "custom" ? "block" : "none";
 });
+function styleCitations(html) {
+    return html.replace(
+        /\(([^()]*?\.pdf,\s*p\.\s*\d+(?:,\s*p\.\s*\d+)*)\)/g,
+        '<span class="citation"><em>($1)</em></span>'
+    );
+}
 async function askGemini() {
     const prompt = document.getElementById("prompt").value;
     const model = document.getElementById("modelSelect").value;
@@ -212,7 +221,7 @@ async function askGemini() {
         const response = await fetch(mode, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt, model, style, custom: document.getElementById("customText").value })
+            body: JSON.stringify({ prompt, model, style })
         });
 
         const data = await response.json();
@@ -222,7 +231,7 @@ async function askGemini() {
             throw new Error(data.error || "Something went wrong.");
         }
 
-        responseDiv.innerHTML = marked.parse(data.response);
+        responseDiv.innerHTML = styleCitations(marked.parse(data.response));
         const mermaidBlocks = responseDiv.querySelectorAll("pre code.language-mermaid");
         for (const block of mermaidBlocks) {
             const pre = block.parentElement;

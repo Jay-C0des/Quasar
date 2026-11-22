@@ -69,16 +69,6 @@ def answer(question, style="standard", custom_instruction=""):
     )
     return response.text, hits
 
-def answer(question, style="standard"):
-    hits = retrieve(question)
-    prompt = build_prompt(question, hits, style)
-    response = client.models.generate_content(
-        model=GEN_MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(temperature=0.2),
-    )
-    return response.text, hits
-
 if __name__ == "__main__":
     question = input("Ask a question about the course: ")
     text, hits = answer(question)
