@@ -2,5 +2,5 @@ flask
 google-genai
 python-dotenv
 gunicorn
-chromadb
 pypdf
+numpy
