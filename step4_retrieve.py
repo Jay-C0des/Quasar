@@ -10,30 +10,41 @@ client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 EMBED_MODEL = "gemini-embedding-001"
 TOP_K = 6
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+_state = {}
 
-_vecs = np.load("index/embeddings.npy")
-_vecs = _vecs / np.linalg.norm(_vecs, axis=1, keepdims=True)
-with open("index/meta.json", encoding="utf-8") as f:
-    _meta = json.load(f)
+def _load_index():
+    if "vecs" not in _state:
+        vecs = np.load(os.path.join(BASE_DIR, "index", "embeddings.npy"))
+        _state["vecs"] = vecs / np.linalg.norm(vecs, axis=1, keepdims=True)
+        with open(os.path.join(BASE_DIR, "index", "meta.json"), encoding="utf-8") as f:
+            _state["meta"] = json.load(f)
+    return _state["vecs"], _state["meta"]
 
 def embed_query(text):
     result = client.models.embed_content(
         model=EMBED_MODEL,
         contents=text,
-        config=types.EmbedContentConfig(http_options=types.HttpOptions(timeout=20000)),
+        config=types.EmbedContentConfig(
+            http_options=types.HttpOptions(
+                timeout=20000,
+                retry_options=types.HttpRetryOptions(attempts=2),
+            ),
+        ),
     )
     return np.array(result.embeddings[0].values, dtype=np.float32)
 
 def retrieve(question, k=TOP_K):
+    vecs, meta = _load_index()
     q = embed_query(question)
     q = q / np.linalg.norm(q)
-    sims = _vecs @ q
+    sims = vecs @ q
     top = np.argsort(-sims)[:k]
     return [
         {
-            "text": _meta[i]["text"],
-            "source": _meta[i]["source"],
-            "page": _meta[i]["page"],
+            "text": meta[i]["text"],
+            "source": meta[i]["source"],
+            "page": meta[i]["page"],
             "score": round(float(sims[i]), 4),
         }
         for i in top

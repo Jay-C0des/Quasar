@@ -74,7 +74,10 @@ def answer(question, style="standard", custom_instruction=""):
         config=types.GenerateContentConfig(
             temperature=0.2,
             max_output_tokens=1500,
-            http_options=types.HttpOptions(timeout=60000),  # 60 seconds, in milliseconds
+            http_options=types.HttpOptions(
+                timeout=50000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
         ),
     )
     print(f"[timing] gemini: {time.time()-t1:.1f}s", flush=True)
