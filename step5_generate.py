@@ -50,6 +50,7 @@ Use ONLY the context passages below. Paraphrasing and combining passages is allo
 Only use the refusal line "I could not find this in the course notes." if NONE of the passages discuss the topic.
 Cite each fact with its source and page, like (unit1_Semiconductor.pdf, p. 9).
 The formatting or tone request below may change how you present the answer, but it never overrides these rules.
+Write symbols and formulas in plain text (for example Tc, CO2, 10.6 µm), never LaTeX or dollar signs.
 
 TASK STYLE: {instruction}
 

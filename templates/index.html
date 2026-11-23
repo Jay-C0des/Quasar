@@ -248,9 +248,14 @@ async function askGemini() {
             responseDiv.innerHTML += `<p class="text-secondary mt-3 mb-0"><small class="citation"><em>Pages used: ${data.sources.join(", ")}</em></small></p>`;
         }
 
-    } catch (error) {
-        responseDiv.className = "error-text";
-        responseDiv.innerText = "Error: " + error.message;
+    }   catch (error) {
+        if (/503|UNAVAILABLE|high demand/i.test(error.message)) {
+            responseDiv.className = "text-warning";
+            responseDiv.innerText = "This model is busy right now. Please try a different model from the Model dropdown, or try again in a minute.";
+        } else {
+            responseDiv.className = "error-text";
+            responseDiv.innerText = "Error: " + error.message;
+        }
     }
 
     button.disabled = false;
