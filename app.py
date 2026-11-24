@@ -1,5 +1,6 @@
 import os
 import time
+import base64
 from collections import defaultdict
 
 from dotenv import load_dotenv
@@ -59,20 +60,23 @@ def ask_gemini():
     data = request.get_json(silent=True) or {}
     prompt = data.get("prompt", "").strip()
     model = data.get("model", "gemini-3.5-flash-lite").strip()
+    file_data = data.get("fileData")
+    file_mime = data.get("fileMime")
 
     if not prompt:
         return jsonify({"error": "Prompt cannot be empty"}), 400
     if model not in ALLOWED_MODELS:
         return jsonify({"error": "Invalid model selected"}), 400
 
+    contents = [prompt]
+    if file_data and file_mime:
+        contents.append(types.Part.from_bytes(data=base64.b64decode(file_data), mime_type=file_mime))
+
     response = client.models.generate_content(
         model=model,
-        contents=prompt,
+        contents=contents,
         config=types.GenerateContentConfig(
-            http_options=types.HttpOptions(
-                timeout=50000,
-                retry_options=types.HttpRetryOptions(attempts=1),
-            ),
+            http_options=types.HttpOptions(timeout=50000, retry_options=types.HttpRetryOptions(attempts=1)),
         ),
     )
     return jsonify({"response": response.text})
