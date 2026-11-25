@@ -159,8 +159,12 @@
             placeholder="Ask Gemini anything..."
         ></textarea>
 
-        <label class="form-label text-secondary mb-1">Attach an image or PDF (optional) 📎</label>
-        <input style="background-color: #1c1f25;color: #dee2e6; border: 1px solid #dee2e6; padding: 0.375rem 0.75rem;" type="file" id="fileInput" class="form-control mb-3" accept=".png,.jpg,.jpeg,.pdf">
+        <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.pdf" multiple style="display:none">
+        <div class="d-flex align-items-center gap-2 mb-3">
+            <button type="button" class="btn btn-outline-secondary" style="size:18px; border-color:#353942; color:#aaa; width:40px; height:40px; font-size:1.3rem; padding:0; border-radius:10px;" onclick="document.getElementById('fileInput').click()">+</button>
+            <span id="fileName" class="text-secondary" style="font-size:0.9rem;">No file chosen</span>
+            <button type="button" id="clearFile" onclick="clearFileInput()" style="display:none; background:none; border:none; color:#ff6b6b; font-size:0.85rem; cursor:pointer;">✕ Remove</button>
+        </div>
 
         <button class="btn btn-primary" onclick="askGemini()" id="askButton">
             Ask Gemini
@@ -184,6 +188,26 @@ document.getElementById("styleSelect").addEventListener("change", (e) => {
     document.getElementById("customBox").style.display =
         e.target.value === "custom" ? "block" : "none";
 });
+
+document.getElementById("fileInput").addEventListener("change", (e) => {
+    const files = e.target.files;
+    if (files.length === 0) {
+        document.getElementById("fileName").innerText = "No file chosen";
+        document.getElementById("clearFile").style.display = "none";
+    } else if (files.length === 1) {
+        document.getElementById("fileName").innerText = files[0].name;
+        document.getElementById("clearFile").style.display = "inline";
+    } else {
+        document.getElementById("fileName").innerText = `${files.length} files chosen`;
+        document.getElementById("clearFile").style.display = "inline";
+    }
+});
+
+function clearFileInput() {
+    document.getElementById("fileInput").value = "";
+    document.getElementById("fileName").innerText = "No file chosen";
+    document.getElementById("clearFile").style.display = "none";
+}
 
 function styleCitations(html) {
     return html.replace(
@@ -218,15 +242,6 @@ function fileToBase64(file) {
 async function askGemini() {
     const prompt = document.getElementById("prompt").value;
     const fileInput = document.getElementById("fileInput");
-    let fileData = null, fileMime = null;
-    if (fileInput.files.length) {
-        if (fileInput.files[0].size > 8 * 1024 * 1024) {
-            alert("Please attach a file under 8 MB.");
-            return;
-        }
-    fileMime = fileInput.files[0].type;
-    fileData = await fileToBase64(fileInput.files[0]);
-}
     const model = document.getElementById("modelSelect").value;
     const mode = document.getElementById("modeSelect").value;
     const style = document.getElementById("styleSelect").value;
@@ -241,6 +256,18 @@ async function askGemini() {
         return;
     }
 
+    let filesPayload = [];
+    if (fileInput.files.length) {
+        for (const file of fileInput.files) {
+            if (file.size > 8 * 1024 * 1024) {
+                alert(`${file.name} is over 8 MB. Please attach smaller files.`);
+                return;
+            }
+            const b64 = await fileToBase64(file);
+            filesPayload.push({ fileData: b64, fileMime: file.type });
+        }
+    }
+
     button.disabled = true;
     button.innerText = "Thinking...";
     resultCard.style.display = "block";
@@ -252,7 +279,7 @@ async function askGemini() {
         const response = await fetch(mode, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt, model, style, custom, fileData, fileMime })
+            body: JSON.stringify({ prompt, model, style, custom, files: filesPayload })
         });
 
         const raw = await response.text();
@@ -285,7 +312,7 @@ async function askGemini() {
             responseDiv.innerHTML += `<p class="text-secondary mt-3 mb-0"><small class="citation"><em>Pages used: ${data.sources.join(", ")}</em></small></p>`;
         }
 
-    }   catch (error) {
+    } catch (error) {
         if (/503|UNAVAILABLE|high demand/i.test(error.message)) {
             responseDiv.className = "text-warning";
             responseDiv.innerText = "This model is busy right now. Please try a different model from the Model dropdown, or try again in a minute.";
