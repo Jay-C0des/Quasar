@@ -15,6 +15,9 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
     <style>
+        html {
+            font-size: clamp(14px, 0.6vw + 12px, 20px);
+        }
         body {
             background: #111318;
             color: #f1f1f1;
@@ -93,15 +96,126 @@
         #response .citation {
             color: #8a8f98;
         }
-        html {
-            font-size: clamp(14px, 0.6vw + 12px, 20px);
-        }
         h1 {
             font-size: clamp(1.8rem, 3vw + 1rem, 3.5rem) !important;
         }
         textarea, select, .btn, .form-label {
             font-size: 1rem;
         }
+
+        /* ---------- Attachments ---------- */
+        .drop-zone {
+            border: 1.5px dashed #353942;
+            border-radius: 12px;
+            padding: 0.75rem 1rem;
+            background: #13151a;
+            transition: border-color .15s, background .15s;
+        }
+        .drop-zone.dragover {
+            border-color: #7358e8;
+            background: #1b1830;
+        }
+        .add-btn {
+            border-color: #4a4f5a;
+            color: #c9c9d1;
+            white-space: nowrap;
+        }
+        .add-btn:hover { background: #2a2d35; color: #fff; }
+        .file-list {
+            list-style: none;
+            margin: 0.75rem 0 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .file-item {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+            background: #1c1f25;
+            border: 1px solid #353942;
+            border-left: 4px solid #7358e8;
+            border-radius: 10px;
+        }
+        .file-num {
+            flex: none;
+            width: 1.6rem;
+            height: 1.6rem;
+            border-radius: 50%;
+            background: #2a2d35;
+            color: #c4b5fd;
+            font-size: 0.8rem;
+            display: grid;
+            place-items: center;
+        }
+        .file-thumb {
+            flex: none;
+            width: 44px;
+            height: 44px;
+            border-radius: 8px;
+            object-fit: cover;
+            background: #0d0f14;
+            border: 1px solid #353942;
+        }
+        .file-pdf {
+            display: grid;
+            place-items: center;
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: #ff9b9b;
+            background: #2a1a1f;
+            border-color: #4a2a33;
+        }
+        .file-info { flex: 1; min-width: 0; }
+        .file-name {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: #f1f1f1;
+        }
+        .file-meta { color: #8a8f98; font-size: 0.8rem; }
+        .remove-btn {
+            flex: none;
+            background: none;
+            border: 1px solid #5a2f38;
+            color: #ff8a8a;
+            border-radius: 8px;
+            padding: 0.35rem 0.7rem;
+            font-size: 0.85rem;
+            cursor: pointer;
+        }
+        .remove-btn:hover, .remove-btn:focus-visible {
+            background: #3a1f26;
+            color: #ffb3b3;
+            outline: none;
+        }
+        .file-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 0.75rem;
+            font-size: 0.9rem;
+            color: #aaa;
+        }
+        .link-btn {
+            background: none;
+            border: none;
+            color: #ff8a8a;
+            font-size: 0.85rem;
+            cursor: pointer;
+            padding: 0;
+        }
+        .link-btn:hover { text-decoration: underline; }
+        #fileMessages {
+            color: #ffc46b;
+            font-size: 0.85rem;
+            margin-top: 0.5rem;
+            white-space: pre-line;
+        }
+        #fileMessages:empty { display: none; }
     </style>
 </head>
 
@@ -110,7 +224,7 @@
 
     <h1 class="fw-bold mb-2" style="text-align: center;">✨ Quasar ✨</h1>
     <h2 class="fw-bold mb-2" style="text-align: center;">Made by Jayesh.</h2>
-    <p class="text-secondary" style="text-align: center;">A simple AI-powered interface for Engineerign Physics.</p>
+    <p class="text-secondary" style="text-align: center;">A simple AI-powered interface for Engineering Physics.</p>
 
     <div class="card p-4 mt-4">
         <label class="form-label text-secondary mb-1">Answer mode 📚</label>
@@ -159,11 +273,24 @@
             placeholder="Ask Gemini anything..."
         ></textarea>
 
+        <label class="form-label text-secondary mb-1">Attachments 📎</label>
         <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.pdf" multiple style="display:none">
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <button type="button" class="btn btn-outline-secondary" style="size:18px; border-color:#353942; color:#aaa; width:40px; height:40px; font-size:1.3rem; padding:0; border-radius:10px;" onclick="document.getElementById('fileInput').click()">+</button>
-            <span id="fileName" class="text-secondary" style="font-size:0.9rem;">No file chosen</span>
-            <button type="button" id="clearFile" onclick="clearFileInput()" style="display:none; background:none; border:none; color:#ff6b6b; font-size:0.85rem; cursor:pointer;">✕ Remove</button>
+        <div class="mb-3">
+            <div class="drop-zone d-flex align-items-center gap-3 flex-wrap" id="dropZone">
+                <button type="button" class="btn add-btn" id="addFilesBtn">+ Add files</button>
+                <span class="text-secondary" style="font-size:0.9rem;">
+                    or drop them here &middot; PNG, JPG or PDF &middot; up to <span id="limitText"></span>
+                </span>
+            </div>
+            <div id="fileMessages" role="alert"></div>
+            <div id="fileHeader" class="file-header" style="display:none">
+                <span id="fileCount"></span>
+                <button type="button" class="link-btn" id="clearAllBtn">Remove all</button>
+            </div>
+            <ul class="file-list" id="fileList" aria-label="Attached files"></ul>
+            <div id="ragNote" class="text-secondary mt-2" style="display:none; font-size:0.85rem;">
+                ℹ️ Attachments are only used in Plain Gemini mode. Course notes mode ignores them.
+            </div>
         </div>
 
         <button class="btn btn-primary" onclick="askGemini()" id="askButton">
@@ -189,26 +316,142 @@ document.getElementById("styleSelect").addEventListener("change", (e) => {
         e.target.value === "custom" ? "block" : "none";
 });
 
-document.getElementById("fileInput").addEventListener("change", (e) => {
-    const files = e.target.files;
-    if (files.length === 0) {
-        document.getElementById("fileName").innerText = "No file chosen";
-        document.getElementById("clearFile").style.display = "none";
-    } else if (files.length === 1) {
-        document.getElementById("fileName").innerText = files[0].name;
-        document.getElementById("clearFile").style.display = "inline";
-    } else {
-        document.getElementById("fileName").innerText = `${files.length} files chosen`;
-        document.getElementById("clearFile").style.display = "inline";
-    }
+/* ---------- Attachments ---------- */
+const ALLOWED_EXT = ["png", "jpg", "jpeg", "pdf"];
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_FILES = 10;
+let selectedFiles = [];
+let nextFileId = 1;
+
+document.getElementById("limitText").innerText =
+    `${MAX_FILES} files, ${MAX_FILE_BYTES / 1024 / 1024} MB each`;
+
+const fileInput = document.getElementById("fileInput");
+const dropZone = document.getElementById("dropZone");
+
+document.getElementById("addFilesBtn").addEventListener("click", () => fileInput.click());
+document.getElementById("clearAllBtn").addEventListener("click", clearAllFiles);
+
+fileInput.addEventListener("change", (e) => {
+    addFiles(e.target.files);
+    fileInput.value = ""; // lets the same file be picked again after removing it
 });
 
-function clearFileInput() {
-    document.getElementById("fileInput").value = "";
-    document.getElementById("fileName").innerText = "No file chosen";
-    document.getElementById("clearFile").style.display = "none";
+["dragenter", "dragover"].forEach(ev =>
+    dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.add("dragover"); }));
+["dragleave", "drop"].forEach(ev =>
+    dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.remove("dragover"); }));
+dropZone.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
+
+document.getElementById("modeSelect").addEventListener("change", updateRagNote);
+function updateRagNote() {
+    const isRag = document.getElementById("modeSelect").value === "/ask-docs";
+    document.getElementById("ragNote").style.display =
+        isRag && selectedFiles.length ? "block" : "none";
 }
 
+function formatSize(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " KB";
+    return (bytes / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function addFiles(fileList) {
+    const problems = [];
+    for (const file of fileList) {
+        const ext = file.name.split(".").pop().toLowerCase();
+        if (!ALLOWED_EXT.includes(ext)) {
+            problems.push(`${file.name}: not allowed. Use PNG, JPG or PDF.`);
+        } else if (file.size > MAX_FILE_BYTES) {
+            problems.push(`${file.name}: over ${MAX_FILE_BYTES / 1024 / 1024} MB (${formatSize(file.size)}).`);
+        } else if (selectedFiles.some(f => f.file.name === file.name && f.file.size === file.size && f.file.lastModified === file.lastModified)) {
+            problems.push(`${file.name}: already attached.`);
+        } else if (selectedFiles.length >= MAX_FILES) {
+            problems.push(`${file.name}: skipped, the limit is ${MAX_FILES} files.`);
+        } else {
+            const isImage = file.type.startsWith("image/");
+            selectedFiles.push({
+                id: nextFileId++,
+                file,
+                previewUrl: isImage ? URL.createObjectURL(file) : null
+            });
+        }
+    }
+    document.getElementById("fileMessages").innerText = problems.join("\n");
+    renderFiles();
+}
+
+function removeFile(id) {
+    const item = selectedFiles.find(f => f.id === id);
+    if (item && item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    selectedFiles = selectedFiles.filter(f => f.id !== id);
+    document.getElementById("fileMessages").innerText = "";
+    renderFiles();
+}
+
+function clearAllFiles() {
+    selectedFiles.forEach(f => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+    selectedFiles = [];
+    document.getElementById("fileMessages").innerText = "";
+    renderFiles();
+}
+
+function renderFiles() {
+    const list = document.getElementById("fileList");
+    list.innerHTML = "";
+
+    selectedFiles.forEach((item, index) => {
+        const li = document.createElement("li");
+        li.className = "file-item";
+
+        const num = document.createElement("span");
+        num.className = "file-num";
+        num.textContent = index + 1;
+
+        let thumb;
+        if (item.previewUrl) {
+            thumb = document.createElement("img");
+            thumb.className = "file-thumb";
+            thumb.src = item.previewUrl;
+            thumb.alt = "";
+        } else {
+            thumb = document.createElement("div");
+            thumb.className = "file-thumb file-pdf";
+            thumb.textContent = "PDF";
+        }
+
+        const info = document.createElement("div");
+        info.className = "file-info";
+        const name = document.createElement("span");
+        name.className = "file-name";
+        name.textContent = item.file.name;
+        name.title = item.file.name;
+        const meta = document.createElement("span");
+        meta.className = "file-meta";
+        meta.textContent = formatSize(item.file.size);
+        info.append(name, meta);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "remove-btn";
+        btn.textContent = "✕ Remove";
+        btn.setAttribute("aria-label", `Remove ${item.file.name}`);
+        btn.addEventListener("click", () => removeFile(item.id));
+
+        li.append(num, thumb, info, btn);
+        list.appendChild(li);
+    });
+
+    const header = document.getElementById("fileHeader");
+    header.style.display = selectedFiles.length ? "flex" : "none";
+    document.getElementById("fileCount").innerText =
+        `${selectedFiles.length} file${selectedFiles.length === 1 ? "" : "s"} attached`;
+    document.getElementById("clearAllBtn").style.display =
+        selectedFiles.length > 1 ? "inline" : "none";
+    updateRagNote();
+}
+
+/* ---------- Response formatting ---------- */
 function styleCitations(html) {
     return html.replace(
         /\(([^()]*?\.pdf,\s*p\.\s*\d+(?:,\s*p\.\s*\d+)*)\)/g,
@@ -239,9 +482,9 @@ function fileToBase64(file) {
     });
 }
 
+/* ---------- Ask ---------- */
 async function askGemini() {
     const prompt = document.getElementById("prompt").value;
-    const fileInput = document.getElementById("fileInput");
     const model = document.getElementById("modelSelect").value;
     const mode = document.getElementById("modeSelect").value;
     const style = document.getElementById("styleSelect").value;
@@ -256,16 +499,10 @@ async function askGemini() {
         return;
     }
 
-    let filesPayload = [];
-    if (fileInput.files.length) {
-        for (const file of fileInput.files) {
-            if (file.size > 8 * 1024 * 1024) {
-                alert(`${file.name} is over 8 MB. Please attach smaller files.`);
-                return;
-            }
-            const b64 = await fileToBase64(file);
-            filesPayload.push({ fileData: b64, fileMime: file.type });
-        }
+    const filesPayload = [];
+    for (const { file } of selectedFiles) {
+        const b64 = await fileToBase64(file);
+        filesPayload.push({ fileData: b64, fileMime: file.type });
     }
 
     button.disabled = true;
@@ -326,6 +563,7 @@ async function askGemini() {
     button.innerText = "Ask Gemini";
 }
 
+/* ---------- Background glow follows the mouse ---------- */
 document.addEventListener("mousemove", (e) => {
     const x = (e.clientX / window.innerWidth) * 100;
     const y = (e.clientY / window.innerHeight) * 100;
