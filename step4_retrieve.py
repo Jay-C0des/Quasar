@@ -24,6 +24,10 @@ def _load_index():
             _state["meta"] = json.load(f)
     return _state["vecs"], _state["meta"]
 
+def list_sources():
+    _, meta = _load_index()
+    return sorted({m["source"] for m in meta})
+
 def split_topics(question):
     parts = re.split(
         r"\s*(?:,|;|&|\band\b|\bvs\.?\b|\bversus\b|\bcompare\b|\bwith\b)\s*",
@@ -46,18 +50,36 @@ def embed_queries(texts):
     )
     return [np.array(e.values, dtype=np.float32) for e in result.embeddings]
 
-def retrieve(question, k=TOP_K):
+def retrieve(question, k=TOP_K, queries=None, source=None,
+             per_topic=PER_TOPIC, max_chunks=MAX_CHUNKS):
     vecs, meta = _load_index()
-    topics = split_topics(question)
-    queries = [question] + topics
-    embeddings = embed_queries(queries)
 
-    per_query = k if not topics else PER_TOPIC
+    if queries:                          # rewritten queries from the router
+        search_queries = queries[:3]
+        multi = len(search_queries) > 1
+    else:                                # old behaviour (router unavailable)
+        topics = split_topics(question)
+        search_queries = [question] + topics
+        multi = bool(topics)
+
+    mask = None
+    if source:
+        mask = np.array([m["source"] == source for m in meta])
+        if not mask.any():
+            mask = None
+
+    embeddings = embed_queries(search_queries)
+
+    per_query = per_topic if multi else k
     ranked = []
     for q in embeddings:
         q = q / np.linalg.norm(q)
         sims = vecs @ q
+        if mask is not None:
+            sims = np.where(mask, sims, -1.0)
         top = np.argsort(-sims)[:per_query]
+        if mask is not None:
+            top = [i for i in top if mask[i]]
         ranked.append([(int(i), float(sims[i])) for i in top])
 
     # Round-robin so every topic gets a fair share of the chunks
@@ -69,7 +91,7 @@ def retrieve(question, k=TOP_K):
                 if idx not in seen:
                     seen.add(idx)
                     chosen.append((idx, score))
-    limit = k if not topics else MAX_CHUNKS
+    limit = max_chunks if multi else k
     chosen = chosen[:limit]
 
     return [

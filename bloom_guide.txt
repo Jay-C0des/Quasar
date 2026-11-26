@@ -1,0 +1,71 @@
+BLOOM'S TAXONOMY FOR ENGINEERING PHYSICS (Revised 2001) - LEVEL REFERENCE
+
+LEVELS
+
+1. Remember (lower-order, LOTS)
+Focus: recall foundational definitions, constants, units and fundamental physical laws.
+Action verbs: Define, State, List, Recall, Identify, Label, Name.
+Examples:
+- State Gauss's law in electrostatics and write its differential form.
+- List the postulates of Einstein's Special Theory of Relativity.
+
+2. Understand (lower-order, LOTS)
+Focus: explain physical phenomena, derivations, boundary conditions and graphical plots.
+Action verbs: Explain, Summarize, Classify, Interpret, Compare, Describe.
+Examples:
+- Explain how allowed and forbidden energy bands form in crystalline solids.
+- Interpret a hysteresis (B-H) loop to compare soft and hard magnetic materials.
+
+3. Apply (lower-order, LOTS)
+Focus: execute standard mathematical procedures and physical equations to solve numerical problems.
+Action verbs: Calculate, Solve, Apply, Demonstrate, Compute, Use.
+Examples:
+- Calculate the de Broglie wavelength of an electron accelerated through a given potential difference.
+- Determine the numerical aperture and acceptance angle of a step-index optical fiber.
+
+4. Analyze (higher-order, HOTS)
+Focus: break down multi-variable physical systems, examine parameter dependencies and isolate causes.
+Action verbs: Analyze, Differentiate, Deduce, Examine, Relate, Contrast.
+Examples:
+- Analyze how temperature and donor doping concentration shift the Fermi level in an n-type semiconductor.
+- Differentiate between Fresnel and Fraunhofer diffraction regimes for a given aperture and screen distance.
+
+5. Evaluate (higher-order, HOTS)
+Focus: judge physical models, experimental data, error sources or material trade-offs against constraints.
+Action verbs: Evaluate, Justify, Critique, Assess, Select, Validate.
+Examples:
+- Evaluate whether a classical Maxwell-Boltzmann or a quantum Fermi-Dirac model is valid for conduction electrons at a given temperature.
+- Assess systematic versus random error sources in a Newton's rings wavelength measurement.
+
+6. Create (higher-order, HOTS)
+Focus: synthesize physical principles to design novel setups, simulations, sensors or devices.
+Action verbs: Design, Formulate, Construct, Propose, Model, Synthesize.
+Examples:
+- Design a Michelson interferometer setup to measure thin-film thickness with nanometer precision.
+- Propose a piezoelectric or Hall-effect transducer system for non-contact industrial displacement sensing.
+
+TOPIC-WISE QUESTION STYLES (Remember/Understand | Apply/Analyze | Evaluate/Create)
+
+Quantum Mechanics
+- Remember/Understand: Explain the physical significance of the wave function and Born's probability density.
+- Apply/Analyze: Calculate the zero-point energy of an electron confined in a 1D infinite potential well of a given width.
+- Evaluate/Create: Evaluate why quantum tunneling limits gate-oxide thickness in sub-5 nm MOSFETs and propose a high-dielectric alternative.
+
+Wave Optics and Lasers
+- Remember/Understand: Compare spontaneous emission, stimulated emission and population inversion in a three-level laser.
+- Apply/Analyze: Analyze why the central fringe in reflected Newton's rings is dark and compute the radius of the dark ring.
+- Evaluate/Create: Design a diffraction-grating spectrometer setup capable of resolving the sodium D-lines.
+
+Solid-State and Semiconductors
+- Remember/Understand: Classify conductors, semiconductors and insulators using band-gap energy diagrams.
+- Apply/Analyze: Apply the Hall-effect relation to determine carrier concentration and majority carrier type from Hall voltage data.
+- Evaluate/Create: Select an optimal direct-band-gap semiconductor for an infrared LED and justify the choice based on recombination efficiency.
+
+Electromagnetism and Ultrasonics
+- Remember/Understand: State Maxwell's four equations in integral form and explain displacement current.
+- Apply/Analyze: Analyze the attenuation of ultrasonic waves in a metallic specimen to locate internal flaw depth via pulse-echo timing.
+- Evaluate/Create: Design a non-destructive ultrasonic testing protocol to inspect weld integrity in aerospace aluminum plates.
+
+ASSESSMENT BLUEPRINT (WEIGHTAGE)
+- Lower-order (LOTS: Remember, Understand, Apply): about 40-50% of an assessment. Typical formats: MCQs, short derivations, direct formula-based numericals.
+- Higher-order (HOTS: Analyze, Evaluate, Create): about 50-60% of an assessment. Typical formats: multi-concept problems, graph interpretation, lab error propagation, open-ended mini-projects.

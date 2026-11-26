@@ -235,8 +235,9 @@
 
         <label class="form-label text-secondary mb-1">Style ✍️</label>
         <select class="form-select mb-3" id="styleSelect">
+            <option value="auto" selected>Auto (AI picks the best format)</option>
             <option value="custom">Custom instructions</option>
-            <option value="standard" selected>Standard answer</option>
+            <option value="standard">Standard answer</option>
             <option value="eli5">Explain like I'm 5</option>
             <option value="summary">Bullet summary</option>
             <option value="quiz">Quiz me</option>
@@ -247,6 +248,13 @@
             <label class="form-label text-secondary mb-1">Your instructions ✏️</label>
             <textarea id="customText" class="form-control mb-3" rows="2"
                 placeholder="e.g. explain in a table with 3 columns"></textarea>
+        </div>
+
+        <div id="sourceBox" style="display:none">
+            <label class="form-label text-secondary mb-1">Limit to one PDF (optional) 📄</label>
+            <select class="form-select mb-3" id="sourceSelect">
+                <option value="">All course PDFs</option>
+            </select>
         </div>
 
         <label class="form-label text-secondary mb-1">Model 🤖</label>
@@ -282,15 +290,15 @@
                     or drop them here &middot; PNG, JPG or PDF &middot; up to <span id="limitText"></span>
                 </span>
             </div>
+            <div id="ragNote" class="text-secondary mt-2" style="display:none; font-size:0.85rem;">
+                ⚠️ Attachments are only used in Plain Gemini mode. Course notes mode ignores them.
+            </div>
             <div id="fileMessages" role="alert"></div>
             <div id="fileHeader" class="file-header" style="display:none">
                 <span id="fileCount"></span>
                 <button type="button" class="link-btn" id="clearAllBtn">Remove all</button>
             </div>
             <ul class="file-list" id="fileList" aria-label="Attached files"></ul>
-            <div id="ragNote" class="text-secondary mt-2" style="display:none; font-size:0.85rem;">
-                ℹ️ Attachments are only used in Plain Gemini mode. Course notes mode ignores them.
-            </div>
         </div>
 
         <button class="btn btn-primary" onclick="askGemini()" id="askButton">
@@ -315,6 +323,36 @@ document.getElementById("styleSelect").addEventListener("change", (e) => {
     document.getElementById("customBox").style.display =
         e.target.value === "custom" ? "block" : "none";
 });
+
+function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* ---------- Course PDF filter (RAG mode) ---------- */
+async function loadSources() {
+    try {
+        const res = await fetch("/sources");
+        const data = await res.json();
+        const sel = document.getElementById("sourceSelect");
+        for (const name of data.sources || []) {
+            const opt = document.createElement("option");
+            opt.value = name;
+            opt.textContent = name;
+            sel.appendChild(opt);
+        }
+    } catch (e) { /* the filter just stays on "All course PDFs" */ }
+}
+loadSources();
+
+/* ---------- Mode-dependent UI ---------- */
+function updateModeUI() {
+    const isRag = document.getElementById("modeSelect").value === "/ask-docs";
+    document.getElementById("sourceBox").style.display = isRag ? "block" : "none";
+    document.getElementById("ragNote").style.display =
+        isRag && selectedFiles.length ? "block" : "none";
+}
+document.getElementById("modeSelect").addEventListener("change", updateModeUI);
 
 /* ---------- Attachments ---------- */
 const ALLOWED_EXT = ["png", "jpg", "jpeg", "pdf"];
@@ -342,13 +380,6 @@ fileInput.addEventListener("change", (e) => {
 ["dragleave", "drop"].forEach(ev =>
     dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.remove("dragover"); }));
 dropZone.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
-
-document.getElementById("modeSelect").addEventListener("change", updateRagNote);
-function updateRagNote() {
-    const isRag = document.getElementById("modeSelect").value === "/ask-docs";
-    document.getElementById("ragNote").style.display =
-        isRag && selectedFiles.length ? "block" : "none";
-}
 
 function formatSize(bytes) {
     if (bytes < 1024) return bytes + " B";
@@ -448,7 +479,7 @@ function renderFiles() {
         `${selectedFiles.length} file${selectedFiles.length === 1 ? "" : "s"} attached`;
     document.getElementById("clearAllBtn").style.display =
         selectedFiles.length > 1 ? "inline" : "none";
-    updateRagNote();
+    updateModeUI();
 }
 
 /* ---------- Response formatting ---------- */
@@ -489,6 +520,7 @@ async function askGemini() {
     const mode = document.getElementById("modeSelect").value;
     const style = document.getElementById("styleSelect").value;
     const custom = document.getElementById("customText").value;
+    const source = document.getElementById("sourceSelect").value;
     const button = document.getElementById("askButton");
     const responseDiv = document.getElementById("response");
     const resultCard = document.getElementById("resultCard");
@@ -516,7 +548,7 @@ async function askGemini() {
         const response = await fetch(mode, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt, model, style, custom, files: filesPayload })
+            body: JSON.stringify({ prompt, model, style, custom, source, files: filesPayload })
         });
 
         const raw = await response.text();
@@ -545,8 +577,19 @@ async function askGemini() {
             await mermaid.run({ nodes: responseDiv.querySelectorAll(".mermaid") });
         }
 
+        const notes = [];
+        if (data.plan) {
+            const p = data.plan;
+            const what = p.intent === "generate_questions" ? "Question set" : `Answer (${p.style})`;
+            const topics = p.topics.length ? p.topics.map(escapeHtml).join(", ") : "your question";
+            notes.push(`Understood as: ${what} on ${topics}${p.routed ? "" : " (AI planner unavailable, basic mode used)"}`);
+        }
         if (data.sources && data.sources.length) {
-            responseDiv.innerHTML += `<p class="text-secondary mt-3 mb-0"><small class="citation"><em>Pages used: ${data.sources.join(", ")}</em></small></p>`;
+            notes.push(`Pages used: ${data.sources.map(escapeHtml).join(", ")}`);
+        }
+        if (notes.length) {
+            responseDiv.insertAdjacentHTML("beforeend",
+                `<p class="text-secondary mt-3 mb-0"><small class="citation"><em>${notes.join("<br>")}</em></small></p>`);
         }
 
     } catch (error) {

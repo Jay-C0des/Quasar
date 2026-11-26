@@ -11,7 +11,9 @@ from werkzeug.exceptions import HTTPException
 
 load_dotenv()
 
-from step5_generate import answer as rag_answer
+from step3_route import plan_request
+from step4_retrieve import list_sources
+from step5_generate import answer_routed
 
 app = Flask(__name__)
 
@@ -51,6 +53,10 @@ def handle_error(e):
 @app.route("/")
 def home():
     return render_template("index.html", models=ALLOWED_MODELS)
+
+@app.route("/sources")
+def sources():
+    return jsonify({"sources": list_sources()})
 
 @app.route("/ask", methods=["POST"])
 def ask_gemini():
@@ -95,12 +101,20 @@ def ask_docs():
     if not prompt:
         return jsonify({"error": "Prompt cannot be empty"}), 400
 
-    style = data.get("style", "standard")
+    style = data.get("style", "auto")
     custom = data.get("custom", "")
+    source = data.get("source") or None
+    if source and source not in list_sources():
+        source = None
 
-    text, hits = rag_answer(prompt, style, custom)
+    plan = plan_request(prompt, style)
+    text, hits = answer_routed(prompt, plan, custom, source)
     pages = sorted({f"{h['source']} p.{h['page']}" for h in hits})
-    return jsonify({"response": text, "sources": pages})
+    return jsonify({
+        "response": text,
+        "sources": pages,
+        "plan": {k: plan[k] for k in ("intent", "topics", "style", "routed")},
+    })
 
 if __name__ == "__main__":
     app.run(debug=True)
