@@ -13,48 +13,231 @@
     <link rel="icon" type="image/png" sizes="16x16" href="../static/favicon/favicon-16x16.png">
     <link rel="manifest" href="../static/favicon/site.webmanifest">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
     <style>
-        html {
-            font-size: clamp(14px, 0.6vw + 12px, 20px);
-        }
+        html { font-size: clamp(14px, 0.5vw + 12px, 18px); }
+        html, body { height: 100%; }
         body {
+            margin: 0;
             background: #111318;
             color: #f1f1f1;
-            min-height: 100vh;
+            overflow: hidden;
             background-image: radial-gradient(circle at 50% 50%, #1e1b4b 0%, #111318 50%);
         }
-        .container {
-            max-width: min(1100px, 92vw);
-            margin: 0 auto;
-        }
-        .card {
-            background: #1c1f25;
-            color: white;
-            border: 1px solid #30343d;
-            border-radius: 16px;
-            padding: clamp(1rem, 2vw, 2rem) !important;
-        }
-        textarea {
-            background: #13151a !important;
-            color: white !important;
-            border: 1px solid #353942 !important;
-        }
-        textarea::placeholder { color: #888 !important; }
         select {
             background: #13151a !important;
             color: white !important;
             border: 1px solid #353942 !important;
+            font-size: 1rem;
         }
-        #response {
-            white-space: pre-wrap;
-            line-height: 1.7;
-            font-size: clamp(0.95rem, 0.4vw + 0.8rem, 1.2rem);
+        .form-label { font-size: 0.9rem; }
+
+        /* ---------- Layout ---------- */
+        .app { display: flex; height: 100vh; height: 100dvh; }
+        .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+        /* ---------- Sidebar ---------- */
+        .sidebar {
+            width: 280px;
+            flex: none;
+            display: flex;
+            flex-direction: column;
+            background: rgba(17, 19, 24, 0.92);
+            border-right: 1px solid #30343d;
         }
-        .btn-primary {
+        .side-top { padding: 1rem; }
+        .brand { font-weight: 700; font-size: 1.25rem; margin-bottom: 0.75rem; }
+        .new-chat {
+            width: 100%;
             background: #7358e8;
             border: none;
+            color: #fff;
+            border-radius: 10px;
+            padding: 0.55rem;
+            font-size: 1rem;
         }
+        .new-chat:hover { background: #8269ee; }
+        .chat-list {
+            list-style: none;
+            margin: 0;
+            padding: 0 0.5rem;
+            overflow-y: auto;
+            flex: 1;
+        }
+        .chat-item { display: flex; align-items: center; border-radius: 10px; margin-bottom: 2px; }
+        .chat-item:hover { background: #1c1f25; }
+        .chat-item.active { background: #2a2250; }
+        .chat-open {
+            flex: 1;
+            min-width: 0;
+            text-align: left;
+            background: none;
+            border: none;
+            color: #f1f1f1;
+            padding: 0.5rem 0.6rem;
+        }
+        .chat-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-date { display: block; font-size: 0.75rem; color: #8a8f98; }
+        .chat-del {
+            flex: none;
+            background: none;
+            border: none;
+            color: #8a8f98;
+            padding: 0.4rem 0.6rem;
+            border-radius: 8px;
+            opacity: 0;
+        }
+        .chat-item:hover .chat-del, .chat-item.active .chat-del, .chat-del:focus-visible { opacity: 1; }
+        .chat-del:hover { color: #ff8a8a; }
+        @media (hover: none) { .chat-del { opacity: 1; } }
+        .side-bottom {
+            padding: 0.75rem 1rem;
+            border-top: 1px solid #30343d;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.8rem;
+            color: #8a8f98;
+        }
+        .link-btn {
+            background: none;
+            border: none;
+            color: #ff8a8a;
+            font-size: 0.85rem;
+            cursor: pointer;
+            padding: 0;
+        }
+        .link-btn:hover { text-decoration: underline; }
+        .backdrop { display: none; }
+
+        /* ---------- Top bar and settings ---------- */
+        .topbar {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.6rem 1rem;
+            border-bottom: 1px solid #30343d;
+            background: rgba(17, 19, 24, 0.6);
+        }
+        .topbar .title {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-weight: 600;
+        }
+        .icon-btn {
+            flex: none;
+            background: none;
+            border: 1px solid #353942;
+            color: #c9c9d1;
+            border-radius: 10px;
+            width: 38px;
+            height: 38px;
+            font-size: 1.2rem;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .icon-btn:hover { background: #2a2d35; color: #fff; }
+        .menu-btn { display: none; }
+        .settings-btn {
+            background: none;
+            border: 1px solid #353942;
+            color: #c9c9d1;
+            border-radius: 10px;
+            padding: 0.35rem 0.75rem;
+            font-size: 0.85rem;
+            white-space: nowrap;
+        }
+        .settings-btn:hover { background: #2a2d35; color: #fff; }
+        .settings {
+            padding: 1rem;
+            border-bottom: 1px solid #30343d;
+            background: rgba(28, 31, 37, 0.97);
+            max-height: 55vh;
+            overflow-y: auto;
+        }
+        .settings-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 0.75rem 1rem;
+            max-width: 860px;
+            margin: 0 auto;
+        }
+        .settings textarea {
+            background: #13151a !important;
+            color: white !important;
+            border: 1px solid #353942 !important;
+        }
+        .settings textarea::placeholder { color: #888 !important; }
+
+        /* ---------- Messages ---------- */
+        .messages { flex: 1; overflow-y: auto; padding: 1.25rem 1rem; }
+        .msg { max-width: 860px; margin: 0 auto 1.1rem; display: flex; }
+        .msg.user { justify-content: flex-end; }
+        .bubble { border-radius: 16px; padding: 0.75rem 1rem; line-height: 1.65; overflow-wrap: anywhere; }
+        .msg.user .bubble {
+            background: #2a2250;
+            border: 1px solid #3d3470;
+            max-width: 85%;
+            white-space: pre-wrap;
+            border-bottom-right-radius: 4px;
+        }
+        .msg.assistant .bubble {
+            background: #1c1f25;
+            border: 1px solid #30343d;
+            width: 100%;
+            border-bottom-left-radius: 4px;
+        }
+        .error-text { color: #ff6b6b; }
+        .file-tags { margin-top: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+        .file-tag {
+            font-size: 0.75rem;
+            background: #1b1830;
+            border: 1px solid #3d3470;
+            border-radius: 20px;
+            padding: 2px 10px;
+            color: #c4b5fd;
+            white-space: normal;
+        }
+        .md > :first-child { margin-top: 0; }
+        .md > :last-child { margin-bottom: 0; }
+        .md h1, .md h2, .md h3, .md h4 { color: #c4b5fd; margin-top: 1rem; font-size: 1.15rem; }
+        .md code {
+            background: #0d0f14;
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: #a78bfa;
+            font-size: 0.9em;
+        }
+        .md pre {
+            background: #0d0f14;
+            padding: 1rem;
+            border-radius: 8px;
+            overflow-x: auto;
+            border: 1px solid #2a2d35;
+        }
+        .md pre code { background: none; padding: 0; color: #e2e8f0; }
+        .md hr { border-color: #30343d; }
+        .md strong { color: #e2e8f0; }
+        .md ul, .md ol { padding-left: 1.5rem; }
+        .md table { border-collapse: collapse; display: block; overflow-x: auto; margin: 0.75rem 0; }
+        .md th, .md td { border: 1px solid #353942; padding: 0.4rem 0.7rem; }
+        .md th { background: #23262e; color: #c4b5fd; }
+        .md .citation { color: #8a8f98; }
+        .msg-meta {
+            margin-top: 0.75rem;
+            padding-top: 0.5rem;
+            border-top: 1px solid #2a2d35;
+            font-size: 0.8rem;
+            color: #8a8f98;
+        }
+        .meta-row { display: flex; align-items: center; gap: 0.6rem; }
+        .meta-line { margin-top: 0.35rem; font-style: italic; }
         .model-badge {
             font-size: 0.75rem;
             background: #2a2d35;
@@ -62,98 +245,110 @@
             padding: 3px 10px;
             border-radius: 20px;
         }
-        .error-text {
-            color: #ff6b6b;
-        }
-        #response h1, #response h2, #response h3, #response h4 {
-            color: #c4b5fd;
-            margin-top: 1rem;
-        }
-        #response code {
-            background: #0d0f14;
-            padding: 2px 6px;
-            border-radius: 4px;
-            color: #a78bfa;
-            font-size: 0.9em;
-        }
-        #response pre {
-            background: #0d0f14;
-            padding: 1rem;
-            border-radius: 8px;
-            overflow-x: auto;
-            border: 1px solid #2a2d35;
-        }
-        #response pre code {
+        .copy-btn {
+            margin-left: auto;
             background: none;
-            padding: 0;
+            border: 1px solid #353942;
+            color: #aaa;
+            border-radius: 8px;
+            padding: 2px 10px;
+            font-size: 0.8rem;
+        }
+        .copy-btn:hover { background: #2a2d35; color: #fff; }
+        .dots span { animation: blink 1.2s infinite; }
+        .dots span:nth-child(2) { animation-delay: 0.2s; }
+        .dots span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes blink { 0%, 80%, 100% { opacity: 0.2; } 40% { opacity: 1; } }
+
+        /* ---------- Empty state ---------- */
+        .empty { max-width: 700px; margin: 6vh auto 0; text-align: center; }
+        .empty h1 { font-size: clamp(1.8rem, 3vw + 1rem, 3rem); font-weight: 700; }
+        .examples { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1.5rem; }
+        .example-btn {
+            background: #1c1f25;
+            border: 1px solid #353942;
             color: #e2e8f0;
+            border-radius: 12px;
+            padding: 0.65rem 1rem;
+            text-align: left;
         }
-        #response hr {
-            border-color: #30343d;
+        .example-btn:hover { border-color: #7358e8; background: #1b1830; }
+
+        /* ---------- Composer ---------- */
+        .composer-wrap { padding: 0.5rem 1rem 1rem; }
+        .composer {
+            max-width: 860px;
+            margin: 0 auto;
+            background: #1c1f25;
+            border: 1px solid #353942;
+            border-radius: 16px;
+            padding: 0.6rem 0.75rem;
+            transition: border-color 0.15s, background 0.15s;
         }
-        #response strong { color: #e2e8f0; }
-        #response ul, #response ol { padding-left: 1.5rem; }
-        #response .citation {
-            color: #8a8f98;
+        .composer.dragover { border-color: #7358e8; background: #1b1830; }
+        .composer textarea {
+            width: 100%;
+            resize: none;
+            background: transparent;
+            color: #f1f1f1;
+            border: none;
+            outline: none;
+            font-size: 1rem;
+            line-height: 1.5;
+            max-height: 200px;
         }
-        h1 {
-            font-size: clamp(1.8rem, 3vw + 1rem, 3.5rem) !important;
-        }
-        textarea, select, .btn, .form-label {
+        .composer textarea::placeholder { color: #888; }
+        .composer-row { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.4rem; }
+        .hint { flex: 1; min-width: 0; font-size: 0.75rem; color: #8a8f98; }
+        .send-btn {
+            background: #7358e8;
+            border: none;
+            color: #fff;
+            border-radius: 10px;
+            padding: 0.4rem 1.1rem;
             font-size: 1rem;
         }
+        .send-btn:hover:not(:disabled) { background: #8269ee; }
+        .send-btn:disabled { opacity: 0.5; }
+        #ragNote { font-size: 0.8rem; color: #ffc46b; margin-bottom: 0.4rem; display: none; }
+        #fileMessages { color: #ffc46b; font-size: 0.8rem; white-space: pre-line; margin-bottom: 0.4rem; }
+        #fileMessages:empty { display: none; }
 
-        /* ---------- Attachments ---------- */
-        .drop-zone {
-            border: 1.5px dashed #353942;
-            border-radius: 12px;
-            padding: 0.75rem 1rem;
-            background: #13151a;
-            transition: border-color .15s, background .15s;
-        }
-        .drop-zone.dragover {
-            border-color: #7358e8;
-            background: #1b1830;
-        }
-        .add-btn {
-            border-color: #4a4f5a;
-            color: #c9c9d1;
-            white-space: nowrap;
-        }
-        .add-btn:hover { background: #2a2d35; color: #fff; }
+        /* ---------- Attachment rows ---------- */
         .file-list {
             list-style: none;
-            margin: 0.75rem 0 0;
+            margin: 0 0 0.5rem;
             padding: 0;
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
+            gap: 0.4rem;
         }
+        .file-list:empty { display: none; }
         .file-item {
             display: flex;
             align-items: center;
-            gap: 0.75rem;
-            padding: 0.5rem 0.5rem 0.5rem 0.75rem;
-            background: #1c1f25;
+            gap: 0.6rem;
+            padding: 0.35rem 0.4rem 0.35rem 0.6rem;
+            background: #13151a;
             border: 1px solid #353942;
             border-left: 4px solid #7358e8;
             border-radius: 10px;
         }
         .file-num {
             flex: none;
-            width: 1.6rem;
-            height: 1.6rem;
+            width: 1.5rem;
+            height: 1.5rem;
             border-radius: 50%;
             background: #2a2d35;
             color: #c4b5fd;
-            font-size: 0.8rem;
+            font-size: 0.75rem;
             display: grid;
             place-items: center;
         }
         .file-thumb {
             flex: none;
-            width: 44px;
-            height: 44px;
+            width: 36px;
+            height: 36px;
             border-radius: 8px;
             object-fit: cover;
             background: #0d0f14;
@@ -162,7 +357,7 @@
         .file-pdf {
             display: grid;
             place-items: center;
-            font-size: 0.7rem;
+            font-size: 0.65rem;
             font-weight: 700;
             color: #ff9b9b;
             background: #2a1a1f;
@@ -174,212 +369,548 @@
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            color: #f1f1f1;
+            font-size: 0.9rem;
         }
-        .file-meta { color: #8a8f98; font-size: 0.8rem; }
+        .file-meta { color: #8a8f98; font-size: 0.75rem; }
         .remove-btn {
             flex: none;
             background: none;
             border: 1px solid #5a2f38;
             color: #ff8a8a;
             border-radius: 8px;
-            padding: 0.35rem 0.7rem;
-            font-size: 0.85rem;
+            padding: 0.25rem 0.6rem;
+            font-size: 0.8rem;
             cursor: pointer;
         }
-        .remove-btn:hover, .remove-btn:focus-visible {
-            background: #3a1f26;
-            color: #ffb3b3;
-            outline: none;
-        }
+        .remove-btn:hover, .remove-btn:focus-visible { background: #3a1f26; color: #ffb3b3; outline: none; }
         .file-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-top: 0.75rem;
-            font-size: 0.9rem;
+            margin-bottom: 0.4rem;
+            font-size: 0.8rem;
             color: #aaa;
         }
-        .link-btn {
-            background: none;
-            border: none;
-            color: #ff8a8a;
-            font-size: 0.85rem;
-            cursor: pointer;
-            padding: 0;
+
+        /* ---------- Mobile ---------- */
+        @media (max-width: 768px) {
+            .menu-btn { display: inline-flex; }
+            .sidebar {
+                position: fixed;
+                left: 0; top: 0; bottom: 0;
+                z-index: 30;
+                transform: translateX(-100%);
+                transition: transform 0.2s;
+            }
+            .sidebar.open { transform: none; }
+            .backdrop.show {
+                display: block;
+                position: fixed;
+                inset: 0;
+                background: rgba(0, 0, 0, 0.55);
+                z-index: 20;
+            }
+            .settings-btn span { display: none; }
         }
-        .link-btn:hover { text-decoration: underline; }
-        #fileMessages {
-            color: #ffc46b;
-            font-size: 0.85rem;
-            margin-top: 0.5rem;
-            white-space: pre-line;
-        }
-        #fileMessages:empty { display: none; }
     </style>
 </head>
 
 <body>
-<div class="container py-5">
+<div class="app">
 
-    <h1 class="fw-bold mb-2" style="text-align: center;">✨ Quasar ✨</h1>
-    <h2 class="fw-bold mb-2" style="text-align: center;">Made by Jayesh.</h2>
-    <p class="text-secondary" style="text-align: center;">A simple AI-powered interface for Engineering Physics.</p>
-
-    <div class="card p-4 mt-4">
-        <label class="form-label text-secondary mb-1">Answer mode 📚</label>
-        <select class="form-select mb-3" id="modeSelect">
-            <option value="/ask" selected>Plain Gemini (general knowledge)</option>
-            <option value="/ask-docs">EPH Course notes only (RAG)</option>
-        </select>
-
-        <label class="form-label text-secondary mb-1">Style ✍️</label>
-        <select class="form-select mb-3" id="styleSelect">
-            <option value="auto" selected>Auto (AI picks the best format)</option>
-            <option value="custom">Custom instructions</option>
-            <option value="standard">Standard answer</option>
-            <option value="eli5">Explain like I'm 5</option>
-            <option value="summary">Bullet summary</option>
-            <option value="quiz">Quiz me</option>
-            <option value="exam">Exam-style answer</option>
-            <option value="diagram">Diagram</option>
-        </select>
-        <div id="customBox" style="display:none">
-            <label class="form-label text-secondary mb-1">Your instructions ✏️</label>
-            <textarea id="customText" class="form-control mb-3" rows="2"
-                placeholder="e.g. explain in a table with 3 columns"></textarea>
+    <aside class="sidebar" id="sidebar">
+        <div class="side-top">
+            <div class="brand">✨ Quasar</div>
+            <button type="button" class="new-chat" id="newChatBtn">+ New chat</button>
         </div>
-
-        <div id="sourceBox" style="display:none">
-            <label class="form-label text-secondary mb-1">Limit to one PDF (optional) 📄</label>
-            <select class="form-select mb-3" id="sourceSelect">
-                <option value="">All course PDFs</option>
-            </select>
+        <ul class="chat-list" id="chatList" aria-label="Chat history"></ul>
+        <div class="side-bottom">
+            <button type="button" class="link-btn" id="clearAllChats">Delete all chats</button>
+            <span>Made by Jayesh.</span>
         </div>
+    </aside>
+    <div class="backdrop" id="backdrop"></div>
 
-        <label class="form-label text-secondary mb-1">Model 🤖</label>
-        <select class="form-select mb-3" id="modelSelect">
-            <option value="gemini-3.5-flash-lite" selected>
-                gemini-3.5-flash-lite — Fastest, lightest. Best for simple Q&amp;A, translations, quick tasks.
-            </option>
-            <option value="gemini-3.1-flash-lite">
-                gemini-3.1-flash-lite — Slightly older lite. Good for basic agentic tasks and data processing.
-            </option>
-            <option value="gemini-3.6-flash">
-                gemini-3.6-flash — Balanced speed + smarts. Good for general use, multimodal tasks.
-            </option>
-            <option value="gemini-3.8-flash">
-                gemini-3.8-flash — Most capable free model. Best for complex reasoning, coding, long tasks.
-            </option>
-        </select>
+    <main class="main">
+        <header class="topbar">
+            <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-label="Open chat history">☰</button>
+            <div class="title" id="chatTitle">New chat</div>
+            <button type="button" class="settings-btn" id="settingsBtn">⚙ <span id="settingsSummary"></span></button>
+        </header>
 
-        <label class="form-label text-secondary mb-1">Write The Topics Below 👇</label>
-        <textarea
-            id="prompt"
-            class="form-control mb-3"
-            rows="5"
-            placeholder="Ask Gemini anything..."
-        ></textarea>
+        <section class="settings" id="settingsPanel" style="display:none">
+            <div class="settings-grid">
+                <div>
+                    <label class="form-label text-secondary mb-1">Answer mode 📚</label>
+                    <select class="form-select" id="modeSelect">
+                        <option value="/ask" selected>Plain Gemini (general knowledge)</option>
+                        <option value="/ask-docs">EPH Course notes only (RAG)</option>
+                    </select>
+                </div>
 
-        <label class="form-label text-secondary mb-1">Attachments 📎</label>
-        <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.pdf" multiple style="display:none">
-        <div class="mb-3">
-            <div class="drop-zone d-flex align-items-center gap-3 flex-wrap" id="dropZone">
-                <button type="button" class="btn add-btn" id="addFilesBtn">+ Add files</button>
-                <span class="text-secondary" style="font-size:0.9rem;">
-                    or drop them here &middot; PNG, JPG or PDF &middot; up to <span id="limitText"></span>
-                </span>
+                <div id="modelBox">
+                    <label class="form-label text-secondary mb-1">Model 🤖</label>
+                    <select class="form-select" id="modelSelect">
+                        <option value="gemini-3.5-flash-lite" selected>
+                            gemini-3.5-flash-lite — Fastest, lightest. Best for simple Q&amp;A, translations, quick tasks.
+                        </option>
+                        <option value="gemini-3.1-flash-lite">
+                            gemini-3.1-flash-lite — Slightly older lite. Good for basic agentic tasks and data processing.
+                        </option>
+                        <option value="gemini-3.6-flash">
+                            gemini-3.6-flash — Balanced speed + smarts. Good for general use, multimodal tasks.
+                        </option>
+                        <option value="gemini-3.8-flash">
+                            gemini-3.8-flash — Most capable free model. Best for complex reasoning, coding, long tasks.
+                        </option>
+                    </select>
+                </div>
+
+                <div id="styleBox" style="display:none">
+                    <label class="form-label text-secondary mb-1">Style ✍️</label>
+                    <select class="form-select" id="styleSelect">
+                        <option value="auto" selected>Auto (AI picks the best format)</option>
+                        <option value="custom">Custom instructions</option>
+                        <option value="standard">Standard answer</option>
+                        <option value="eli5">Explain like I'm 5</option>
+                        <option value="summary">Bullet summary</option>
+                        <option value="quiz">Quiz me</option>
+                        <option value="exam">Exam-style answer</option>
+                        <option value="diagram">Diagram</option>
+                    </select>
+                </div>
+
+                <div id="sourceBox" style="display:none">
+                    <label class="form-label text-secondary mb-1">Limit to one PDF (optional) 📄</label>
+                    <select class="form-select" id="sourceSelect">
+                        <option value="">All course PDFs</option>
+                    </select>
+                </div>
+
+                <div id="customBox" style="display:none; grid-column: 1 / -1;">
+                    <label class="form-label text-secondary mb-1">Your instructions ✏️</label>
+                    <textarea id="customText" class="form-control" rows="2"
+                        placeholder="e.g. explain in a table with 3 columns"></textarea>
+                </div>
             </div>
-            <div id="ragNote" class="text-secondary mt-2" style="display:none; font-size:0.85rem;">
-                ⚠️ Attachments are only used in Plain Gemini mode. Course notes mode ignores them.
+        </section>
+
+        <section class="messages" id="messages" aria-live="polite"></section>
+
+        <footer class="composer-wrap">
+            <div class="composer" id="composer">
+                <div id="ragNote">⚠️ Attachments are only used in Plain Gemini mode. Course notes mode ignores them.</div>
+                <div id="fileMessages" role="alert"></div>
+                <div id="fileHeader" class="file-header" style="display:none">
+                    <span id="fileCount"></span>
+                    <button type="button" class="link-btn" id="clearAllBtn">Remove all</button>
+                </div>
+                <ul class="file-list" id="fileList" aria-label="Attached files"></ul>
+
+                <textarea id="prompt" rows="1" placeholder="Ask about Engineering Physics..."></textarea>
+
+                <div class="composer-row">
+                    <button type="button" class="icon-btn" id="addFilesBtn" title="Attach files" aria-label="Attach files">+</button>
+                    <span class="hint">Enter to send · Shift+Enter for a new line · PNG, JPG or PDF, <span id="limitText"></span></span>
+                    <button type="button" class="send-btn" id="sendBtn">Send</button>
+                </div>
+                <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.pdf" multiple style="display:none">
             </div>
-            <div id="fileMessages" role="alert"></div>
-            <div id="fileHeader" class="file-header" style="display:none">
-                <span id="fileCount"></span>
-                <button type="button" class="link-btn" id="clearAllBtn">Remove all</button>
-            </div>
-            <ul class="file-list" id="fileList" aria-label="Attached files"></ul>
-        </div>
-
-        <button class="btn btn-primary" onclick="askGemini()" id="askButton">
-            Ask Gemini
-        </button>
-    </div>
-
-    <div class="card p-4 mt-4" id="resultCard" style="display:none">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h5 class="mb-0">Response</h5>
-            <span class="model-badge" id="usedModel"></span>
-        </div>
-        <div id="response"></div>
-    </div>
-
+        </footer>
+    </main>
 </div>
 
 <script>
-mermaid.initialize({ startOnLoad: false, theme: "dark" });
+const $ = (id) => document.getElementById(id);
 
-document.getElementById("styleSelect").addEventListener("change", (e) => {
-    document.getElementById("customBox").style.display =
-        e.target.value === "custom" ? "block" : "none";
-});
+mermaid.initialize({ startOnLoad: false, theme: "dark" });
+marked.setOptions({ breaks: true });
+
+/* ---------- Constants and storage helpers ---------- */
+const LS_CHATS = "quasar_chats_v1";
+const LS_ACTIVE = "quasar_active_v1";
+const LS_SETTINGS = "quasar_settings_v1";
+const MAX_CHATS = 50;
+const HISTORY_TURNS = 6;
+
+const ALLOWED_EXT = ["png", "jpg", "jpeg", "pdf"];
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_FILES = 10;
+
+function lsGet(key, fallback) {
+    try {
+        const v = localStorage.getItem(key);
+        return v === null ? fallback : JSON.parse(v);
+    } catch (e) { return fallback; }
+}
+function lsSet(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch (e) { return false; }
+}
+
+/* ---------- State ---------- */
+let chats = lsGet(LS_CHATS, []);
+if (!Array.isArray(chats)) chats = [];
+let activeId = lsGet(LS_ACTIVE, null);
+if (!chats.some(c => c.id === activeId)) activeId = null;
+let busy = false;
+let selectedFiles = [];
+let nextFileId = 1;
+
+function getActive() { return chats.find(c => c.id === activeId) || null; }
+
+function saveChats() {
+    chats.sort((a, b) => b.updated - a.updated);
+    chats = chats.slice(0, MAX_CHATS);
+    // if the browser storage is full, drop the oldest chats until it fits
+    while (!lsSet(LS_CHATS, chats) && chats.length > 1) chats.pop();
+}
+
+/* ---------- Text helpers ---------- */
+function formatDate(ts) {
+    const d = new Date(ts);
+    return d.toDateString() === new Date().toDateString()
+        ? "Today"
+        : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+function styleCitations(html) {
+    return html.replace(
+        /\(([^()]*?\.pdf,\s*p\.\s*\d+(?:,\s*p\.\s*\d+)*)\)/g,
+        '<span class="citation"><em>($1)</em></span>'
+    );
+}
+
+function cleanMath(text) {
+    return text.replace(/\$\$?([^$]+?)\$\$?/g, (match, inner) =>
+        inner
+            .replace(/\\text\{([^}]*)\}/g, "$1")
+            .replace(/\\mu/g, "µ")
+            .replace(/\\(?:rightarrow|to)/g, "→")
+            .replace(/\\times/g, "×")
+            .replace(/_\{([^}]*)\}/g, "$1")
+            .replace(/_(\w)/g, "$1")
+            .replace(/\^\{([^}]*)\}/g, "^$1")
+            .replace(/[{}\\]/g, "")
+    );
+}
 
 function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, c =>
         ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-/* ---------- Course PDF filter (RAG mode) ---------- */
+function renderMarkdown(text) {
+    const html = styleCitations(marked.parse(cleanMath(text)));
+    // model output is sanitized before it goes into the page
+    return window.DOMPurify ? DOMPurify.sanitize(html) : escapeHtml(text);
+}
+
+async function renderMermaid(container) {
+    const blocks = container.querySelectorAll("pre code.language-mermaid");
+    for (const block of blocks) {
+        const pre = block.parentElement;
+        const div = document.createElement("div");
+        div.className = "mermaid";
+        div.textContent = block.textContent;
+        pre.replaceWith(div);
+    }
+    if (blocks.length) {
+        try { await mermaid.run({ nodes: container.querySelectorAll(".mermaid") }); }
+        catch (e) { /* a bad diagram just stays as plain text */ }
+    }
+}
+
+function scrollToBottom() {
+    const box = $("messages");
+    box.scrollTop = box.scrollHeight;
+}
+
+/* ---------- Sidebar ---------- */
+function renderSidebar() {
+    const list = $("chatList");
+    list.innerHTML = "";
+    for (const c of chats) {
+        const li = document.createElement("li");
+        li.className = "chat-item" + (c.id === activeId ? " active" : "");
+
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "chat-open";
+        open.title = c.title;
+        const name = document.createElement("span");
+        name.className = "chat-name";
+        name.textContent = c.title;
+        const date = document.createElement("span");
+        date.className = "chat-date";
+        date.textContent = formatDate(c.updated);
+        open.append(name, date);
+        open.addEventListener("click", () => openChat(c.id));
+
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "chat-del";
+        del.textContent = "✕";
+        del.title = "Delete chat";
+        del.setAttribute("aria-label", `Delete chat: ${c.title}`);
+        del.addEventListener("click", (e) => { e.stopPropagation(); deleteChat(c.id); });
+
+        li.append(open, del);
+        list.appendChild(li);
+    }
+}
+
+function openChat(id) {
+    activeId = id;
+    lsSet(LS_ACTIVE, activeId);
+    renderAll();
+    closeSidebar();
+}
+
+function deleteChat(id) {
+    const chat = chats.find(c => c.id === id);
+    if (!chat || !confirm(`Delete this chat?\n\n${chat.title}`)) return;
+    chats = chats.filter(c => c.id !== id);
+    if (activeId === id) { activeId = null; lsSet(LS_ACTIVE, null); }
+    saveChats();
+    renderAll();
+}
+
+function startNewChat() {
+    activeId = null;
+    lsSet(LS_ACTIVE, null);
+    renderAll();
+    closeSidebar();
+    $("prompt").focus();
+}
+
+function openSidebar() {
+    $("sidebar").classList.add("open");
+    $("backdrop").classList.add("show");
+}
+function closeSidebar() {
+    $("sidebar").classList.remove("open");
+    $("backdrop").classList.remove("show");
+}
+
+$("newChatBtn").addEventListener("click", startNewChat);
+$("menuBtn").addEventListener("click", openSidebar);
+$("backdrop").addEventListener("click", closeSidebar);
+$("clearAllChats").addEventListener("click", () => {
+    if (!chats.length || !confirm("Delete ALL chats? This cannot be undone.")) return;
+    chats = [];
+    activeId = null;
+    lsSet(LS_ACTIVE, null);
+    saveChats();
+    renderAll();
+});
+
+/* ---------- Messages ---------- */
+function buildEmptyState() {
+    const d = document.createElement("div");
+    d.className = "empty";
+    d.innerHTML = `<h1>✨ Quasar ✨</h1>
+        <p class="text-secondary">A simple AI-powered interface for Engineering Physics.</p>
+        <div class="examples"></div>`;
+    const examples = [
+        "Compare pn junction and zener diode in a table with 3 columns",
+        "Give me 6 questions on lasers, 3 MCQ and 3 theory, apply and analyze level",
+        "Explain superconductivity like I'm 5"
+    ];
+    const holder = d.querySelector(".examples");
+    for (const text of examples) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "example-btn";
+        b.textContent = text;
+        b.addEventListener("click", () => { $("prompt").value = text; autoGrow(); $("prompt").focus(); });
+        holder.appendChild(b);
+    }
+    return d;
+}
+
+function buildMeta(m) {
+    const info = m.meta || {};
+    const meta = document.createElement("div");
+    meta.className = "msg-meta";
+
+    const row = document.createElement("div");
+    row.className = "meta-row";
+    if (info.label) {
+        const badge = document.createElement("span");
+        badge.className = "model-badge";
+        badge.textContent = info.label;
+        row.appendChild(badge);
+    }
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "copy-btn";
+    copy.textContent = "Copy";
+    copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(m.text); copy.textContent = "Copied ✓"; }
+        catch (e) { copy.textContent = "Copy failed"; }
+        setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+    });
+    row.appendChild(copy);
+    meta.appendChild(row);
+
+    if (info.plan) {
+        const p = info.plan;
+        const what = p.intent === "generate_questions" ? "Question set" : `Answer (${p.style})`;
+        const topics = p.topics && p.topics.length ? p.topics.join(", ") : "your question";
+        const line = document.createElement("div");
+        line.className = "meta-line";
+        line.textContent = `Understood as: ${what} on ${topics}` +
+            (p.routed ? "" : " (AI planner unavailable, basic mode used)");
+        meta.appendChild(line);
+    }
+    if (info.sources && info.sources.length) {
+        const line = document.createElement("div");
+        line.className = "meta-line";
+        line.textContent = `Pages used: ${info.sources.join(", ")}`;
+        meta.appendChild(line);
+    }
+    return meta;
+}
+
+function buildMessage(m) {
+    const wrap = document.createElement("div");
+    wrap.className = "msg " + m.role;
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+
+    if (m.role === "user") {
+        bubble.textContent = m.text;
+        if (m.files && m.files.length) {
+            const tags = document.createElement("div");
+            tags.className = "file-tags";
+            for (const name of m.files) {
+                const t = document.createElement("span");
+                t.className = "file-tag";
+                t.textContent = "📎 " + name;
+                tags.appendChild(t);
+            }
+            bubble.appendChild(tags);
+        }
+    } else if (m.error) {
+        bubble.classList.add("error-text");
+        bubble.textContent = m.text;
+    } else {
+        const md = document.createElement("div");
+        md.className = "md";
+        md.innerHTML = renderMarkdown(m.text);
+        bubble.appendChild(md);
+        bubble.appendChild(buildMeta(m));
+    }
+    wrap.appendChild(bubble);
+    return wrap;
+}
+
+function buildThinking() {
+    const wrap = document.createElement("div");
+    wrap.className = "msg assistant";
+    wrap.innerHTML = `<div class="bubble text-secondary">Thinking<span class="dots"><span>.</span><span>.</span><span>.</span></span></div>`;
+    return wrap;
+}
+
+function renderMessages() {
+    const box = $("messages");
+    box.innerHTML = "";
+    const chat = getActive();
+    if (!chat || !chat.messages.length) {
+        box.appendChild(buildEmptyState());
+        return;
+    }
+    for (const m of chat.messages) box.appendChild(buildMessage(m));
+    scrollToBottom();
+    (async () => {
+        for (const el of box.querySelectorAll(".md")) await renderMermaid(el);
+        scrollToBottom();
+    })();
+}
+
+function renderAll() {
+    const chat = getActive();
+    $("chatTitle").textContent = chat ? chat.title : "New chat";
+    renderSidebar();
+    renderMessages();
+}
+
+/* ---------- Settings ---------- */
+function setSelect(el, value) {
+    if (value !== undefined && [...el.options].some(o => o.value === value)) el.value = value;
+}
+
+function saveSettings() {
+    lsSet(LS_SETTINGS, {
+        mode: $("modeSelect").value,
+        style: $("styleSelect").value,
+        model: $("modelSelect").value,
+        source: $("sourceSelect").value,
+        custom: $("customText").value
+    });
+}
+
+function loadSettings() {
+    const s = lsGet(LS_SETTINGS, {}) || {};
+    setSelect($("modeSelect"), s.mode);
+    setSelect($("styleSelect"), s.style);
+    setSelect($("modelSelect"), s.model);
+    if (typeof s.custom === "string") $("customText").value = s.custom;
+}
+
+function updateSettingsUI() {
+    const isRag = $("modeSelect").value === "/ask-docs";
+    $("modelBox").style.display = isRag ? "none" : "block";
+    $("styleBox").style.display = isRag ? "block" : "none";
+    $("sourceBox").style.display = isRag ? "block" : "none";
+    $("customBox").style.display = isRag && $("styleSelect").value === "custom" ? "block" : "none";
+    $("ragNote").style.display = isRag && selectedFiles.length ? "block" : "none";
+
+    const styleLabel = $("styleSelect").selectedOptions[0].textContent.split(" (")[0].trim();
+    $("settingsSummary").textContent = isRag ? `Course notes · ${styleLabel}` : "Plain Gemini";
+}
+
+["modeSelect", "styleSelect", "modelSelect", "sourceSelect"].forEach(id =>
+    $(id).addEventListener("change", () => { updateSettingsUI(); saveSettings(); }));
+$("customText").addEventListener("input", saveSettings);
+$("settingsBtn").addEventListener("click", () => {
+    const p = $("settingsPanel");
+    p.style.display = p.style.display === "none" ? "block" : "none";
+});
+
 async function loadSources() {
     try {
         const res = await fetch("/sources");
         const data = await res.json();
-        const sel = document.getElementById("sourceSelect");
+        const sel = $("sourceSelect");
         for (const name of data.sources || []) {
             const opt = document.createElement("option");
             opt.value = name;
             opt.textContent = name;
             sel.appendChild(opt);
         }
+        const saved = (lsGet(LS_SETTINGS, {}) || {}).source;
+        setSelect(sel, saved);
     } catch (e) { /* the filter just stays on "All course PDFs" */ }
 }
-loadSources();
-
-/* ---------- Mode-dependent UI ---------- */
-function updateModeUI() {
-    const isRag = document.getElementById("modeSelect").value === "/ask-docs";
-    document.getElementById("sourceBox").style.display = isRag ? "block" : "none";
-    document.getElementById("ragNote").style.display =
-        isRag && selectedFiles.length ? "block" : "none";
-}
-document.getElementById("modeSelect").addEventListener("change", updateModeUI);
 
 /* ---------- Attachments ---------- */
-const ALLOWED_EXT = ["png", "jpg", "jpeg", "pdf"];
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const MAX_FILES = 10;
-let selectedFiles = [];
-let nextFileId = 1;
+$("limitText").innerText = `up to ${MAX_FILES} files, ${MAX_FILE_BYTES / 1024 / 1024} MB each`;
 
-document.getElementById("limitText").innerText =
-    `${MAX_FILES} files, ${MAX_FILE_BYTES / 1024 / 1024} MB each`;
-
-const fileInput = document.getElementById("fileInput");
-const dropZone = document.getElementById("dropZone");
-
-document.getElementById("addFilesBtn").addEventListener("click", () => fileInput.click());
-document.getElementById("clearAllBtn").addEventListener("click", clearAllFiles);
-
-fileInput.addEventListener("change", (e) => {
+$("addFilesBtn").addEventListener("click", () => $("fileInput").click());
+$("clearAllBtn").addEventListener("click", clearAllFiles);
+$("fileInput").addEventListener("change", (e) => {
     addFiles(e.target.files);
-    fileInput.value = ""; // lets the same file be picked again after removing it
+    $("fileInput").value = ""; // lets the same file be picked again after removing it
 });
 
+const composer = $("composer");
 ["dragenter", "dragover"].forEach(ev =>
-    dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.add("dragover"); }));
+    composer.addEventListener(ev, (e) => { e.preventDefault(); composer.classList.add("dragover"); }));
 ["dragleave", "drop"].forEach(ev =>
-    dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.remove("dragover"); }));
-dropZone.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
+    composer.addEventListener(ev, (e) => { e.preventDefault(); composer.classList.remove("dragover"); }));
+composer.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
 
 function formatSize(bytes) {
     if (bytes < 1024) return bytes + " B";
@@ -408,7 +939,7 @@ function addFiles(fileList) {
             });
         }
     }
-    document.getElementById("fileMessages").innerText = problems.join("\n");
+    $("fileMessages").innerText = problems.join("\n");
     renderFiles();
 }
 
@@ -416,19 +947,19 @@ function removeFile(id) {
     const item = selectedFiles.find(f => f.id === id);
     if (item && item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     selectedFiles = selectedFiles.filter(f => f.id !== id);
-    document.getElementById("fileMessages").innerText = "";
+    $("fileMessages").innerText = "";
     renderFiles();
 }
 
 function clearAllFiles() {
     selectedFiles.forEach(f => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
     selectedFiles = [];
-    document.getElementById("fileMessages").innerText = "";
+    $("fileMessages").innerText = "";
     renderFiles();
 }
 
 function renderFiles() {
-    const list = document.getElementById("fileList");
+    const list = $("fileList");
     list.innerHTML = "";
 
     selectedFiles.forEach((item, index) => {
@@ -473,35 +1004,11 @@ function renderFiles() {
         list.appendChild(li);
     });
 
-    const header = document.getElementById("fileHeader");
-    header.style.display = selectedFiles.length ? "flex" : "none";
-    document.getElementById("fileCount").innerText =
+    $("fileHeader").style.display = selectedFiles.length ? "flex" : "none";
+    $("fileCount").innerText =
         `${selectedFiles.length} file${selectedFiles.length === 1 ? "" : "s"} attached`;
-    document.getElementById("clearAllBtn").style.display =
-        selectedFiles.length > 1 ? "inline" : "none";
-    updateModeUI();
-}
-
-/* ---------- Response formatting ---------- */
-function styleCitations(html) {
-    return html.replace(
-        /\(([^()]*?\.pdf,\s*p\.\s*\d+(?:,\s*p\.\s*\d+)*)\)/g,
-        '<span class="citation"><em>($1)</em></span>'
-    );
-}
-
-function cleanMath(text) {
-    return text.replace(/\$\$?([^$]+?)\$\$?/g, (match, inner) =>
-        inner
-            .replace(/\\text\{([^}]*)\}/g, "$1")
-            .replace(/\\mu/g, "µ")
-            .replace(/\\(?:rightarrow|to)/g, "→")
-            .replace(/\\times/g, "×")
-            .replace(/_\{([^}]*)\}/g, "$1")
-            .replace(/_(\w)/g, "$1")
-            .replace(/\^\{([^}]*)\}/g, "^$1")
-            .replace(/[{}\\]/g, "")
-    );
+    $("clearAllBtn").style.display = selectedFiles.length > 1 ? "inline" : "none";
+    updateSettingsUI();
 }
 
 function fileToBase64(file) {
@@ -513,42 +1020,82 @@ function fileToBase64(file) {
     });
 }
 
-/* ---------- Ask ---------- */
-async function askGemini() {
-    const prompt = document.getElementById("prompt").value;
-    const model = document.getElementById("modelSelect").value;
-    const mode = document.getElementById("modeSelect").value;
-    const style = document.getElementById("styleSelect").value;
-    const custom = document.getElementById("customText").value;
-    const source = document.getElementById("sourceSelect").value;
-    const button = document.getElementById("askButton");
-    const responseDiv = document.getElementById("response");
-    const resultCard = document.getElementById("resultCard");
-    const usedModel = document.getElementById("usedModel");
+/* ---------- Composer ---------- */
+function autoGrow() {
+    const t = $("prompt");
+    t.style.height = "auto";
+    t.style.height = Math.min(t.scrollHeight, 200) + "px";
+}
+$("prompt").addEventListener("input", autoGrow);
+$("prompt").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        send();
+    }
+});
+$("sendBtn").addEventListener("click", send);
 
-    if (!prompt.trim()) {
-        alert("Please enter a prompt.");
-        return;
+// the last few messages, so the server can understand follow-up questions later
+function buildHistory(chat) {
+    return chat.messages
+        .filter(m => !m.error)
+        .slice(-HISTORY_TURNS)
+        .map(m => ({ role: m.role, text: m.text.slice(0, 1500) }));
+}
+
+async function send() {
+    if (busy) return;
+    const text = $("prompt").value.trim();
+    if (!text) return;
+
+    const mode = $("modeSelect").value;
+    const model = $("modelSelect").value;
+    const style = $("styleSelect").value;
+    const custom = $("customText").value;
+    const source = $("sourceSelect").value;
+
+    let chat = getActive();
+    if (!chat) {
+        chat = {
+            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            title: text.length > 40 ? text.slice(0, 40) + "…" : text,
+            created: Date.now(),
+            updated: Date.now(),
+            messages: []
+        };
+        chats.unshift(chat);
+        activeId = chat.id;
+        lsSet(LS_ACTIVE, activeId);
     }
 
-    const filesPayload = [];
-    for (const { file } of selectedFiles) {
-        const b64 = await fileToBase64(file);
-        filesPayload.push({ fileData: b64, fileMime: file.type });
-    }
+    const history = buildHistory(chat);
+    const filesToSend = selectedFiles.slice();
+    chat.messages.push({ role: "user", text, files: filesToSend.map(f => f.file.name) });
+    chat.updated = Date.now();
+    saveChats();
+    renderAll();
 
-    button.disabled = true;
-    button.innerText = "Thinking...";
-    resultCard.style.display = "block";
-    responseDiv.className = "";
-    responseDiv.innerText = "Generating response...";
-    usedModel.innerText = mode === "/ask-docs" ? "course notes (RAG)" : model;
+    $("prompt").value = "";
+    autoGrow();
+    busy = true;
+    $("sendBtn").disabled = true;
 
+    const thinking = buildThinking();
+    $("messages").appendChild(thinking);
+    scrollToBottom();
+
+    let reply;
     try {
+        const filesPayload = [];
+        for (const { file } of filesToSend) {
+            filesPayload.push({ fileData: await fileToBase64(file), fileMime: file.type });
+        }
+        clearAllFiles();
+
         const response = await fetch(mode, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt, model, style, custom, source, files: filesPayload })
+            body: JSON.stringify({ prompt: text, model, style, custom, source, history, files: filesPayload })
         });
 
         const raw = await response.text();
@@ -558,52 +1105,39 @@ async function askGemini() {
         } catch (e) {
             throw new Error(`Server returned non-JSON (status ${response.status}): ${raw.slice(0, 120)}`);
         }
+        if (!response.ok) throw new Error(data.error || "Something went wrong.");
 
-        if (!response.ok) {
-            throw new Error(data.error || "Something went wrong.");
-        }
-
-        responseDiv.innerHTML = styleCitations(marked.parse(cleanMath(data.response)));
-
-        const mermaidBlocks = responseDiv.querySelectorAll("pre code.language-mermaid");
-        for (const block of mermaidBlocks) {
-            const pre = block.parentElement;
-            const container = document.createElement("div");
-            container.className = "mermaid";
-            container.textContent = block.textContent;
-            pre.replaceWith(container);
-        }
-        if (mermaidBlocks.length) {
-            await mermaid.run({ nodes: responseDiv.querySelectorAll(".mermaid") });
-        }
-
-        const notes = [];
-        if (data.plan) {
-            const p = data.plan;
-            const what = p.intent === "generate_questions" ? "Question set" : `Answer (${p.style})`;
-            const topics = p.topics.length ? p.topics.map(escapeHtml).join(", ") : "your question";
-            notes.push(`Understood as: ${what} on ${topics}${p.routed ? "" : " (AI planner unavailable, basic mode used)"}`);
-        }
-        if (data.sources && data.sources.length) {
-            notes.push(`Pages used: ${data.sources.map(escapeHtml).join(", ")}`);
-        }
-        if (notes.length) {
-            responseDiv.insertAdjacentHTML("beforeend",
-                `<p class="text-secondary mt-3 mb-0"><small class="citation"><em>${notes.join("<br>")}</em></small></p>`);
-        }
-
+        reply = {
+            role: "assistant",
+            text: data.response || "(empty response)",
+            meta: {
+                label: mode === "/ask-docs" ? "course notes (RAG)" : model,
+                plan: data.plan || null,
+                sources: data.sources || []
+            }
+        };
     } catch (error) {
-        if (/503|UNAVAILABLE|high demand/i.test(error.message)) {
-            responseDiv.className = "text-warning";
-            responseDiv.innerText = "This model is busy right now. Please try a different model from the Model dropdown, or try again in a minute.";
-        } else {
-            responseDiv.className = "error-text";
-            responseDiv.innerText = "Error: " + error.message;
-        }
+        const overloaded = /503|UNAVAILABLE|high demand/i.test(error.message);
+        reply = {
+            role: "assistant",
+            error: true,
+            text: overloaded
+                ? "This model is busy right now. Please try a different model in Settings, or try again in a minute."
+                : "Error: " + error.message
+        };
     }
 
-    button.disabled = false;
-    button.innerText = "Ask Gemini";
+    thinking.remove();
+    const target = chats.find(c => c.id === chat.id);   // the chat may have been deleted meanwhile
+    if (target) {
+        target.messages.push(reply);
+        target.updated = Date.now();
+        saveChats();
+        if (activeId === target.id) renderAll(); else renderSidebar();
+    }
+    busy = false;
+    $("sendBtn").disabled = false;
+    $("prompt").focus();
 }
 
 /* ---------- Background glow follows the mouse ---------- */
@@ -613,6 +1147,12 @@ document.addEventListener("mousemove", (e) => {
     document.body.style.backgroundImage =
         `radial-gradient(circle at ${x}% ${y}%, #1e1b4b 0%, #111318 50%)`;
 });
+
+/* ---------- Start ---------- */
+loadSettings();
+renderFiles();      // also refreshes the settings panel
+renderAll();
+loadSources();
 </script>
 
 </body>
