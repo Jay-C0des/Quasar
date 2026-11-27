@@ -228,7 +228,15 @@
         .md table { border-collapse: collapse; display: block; overflow-x: auto; margin: 0.75rem 0; }
         .md th, .md td { border: 1px solid #353942; padding: 0.4rem 0.7rem; }
         .md th { background: #23262e; color: #c4b5fd; }
-        .md .citation { color: #8a8f98; }
+        .md .citation { color: #969ba6; }
+        .md .source-line {
+            color: #969ba6;
+            font-style: italic;
+            font-size: 0.92em;
+        }
+        .md .source-line strong { color: inherit; font-weight: 700; }
+        .md sup { font-size: 0.78em; vertical-align: super; line-height: 0; }
+        .md sub { font-size: 0.78em; vertical-align: sub; line-height: 0; }
         .msg-meta {
             margin-top: 0.75rem;
             padding-top: 0.5rem;
@@ -578,6 +586,12 @@ function formatDate(ts) {
         : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
+function styleAnswerLabels(html) {
+    const labels = "Correct Answer|Explanation|Source|Given|Formula|Working|Calculation|Solution|Final Answer|Answer|Conclusion|Reasoning|Marking Points";
+    const pattern = new RegExp(`(<(?:li|p)\\b[^>]*>\\s*)(${labels}):`, "gi");
+    return html.replace(pattern, "$1<strong>$2:</strong>");
+}
+
 function styleCitations(html) {
     return html.replace(
         /\(([^()]*?\.pdf,\s*p\.\s*\d+(?:,\s*p\.\s*\d+)*)\)/g,
@@ -585,18 +599,96 @@ function styleCitations(html) {
     );
 }
 
-function cleanMath(text) {
-    return text.replace(/\$\$?([^$]+?)\$\$?/g, (match, inner) =>
-        inner
-            .replace(/\\text\{([^}]*)\}/g, "$1")
-            .replace(/\\mu/g, "µ")
-            .replace(/\\(?:rightarrow|to)/g, "→")
-            .replace(/\\times/g, "×")
-            .replace(/_\{([^}]*)\}/g, "$1")
-            .replace(/_(\w)/g, "$1")
-            .replace(/\^\{([^}]*)\}/g, "^$1")
-            .replace(/[{}\\]/g, "")
+function styleSourceLines(html) {
+    return html.replace(/<(li|p)([^>]*)>([\s\S]*?)<\/\1>/gi,
+        (block, tag, attrs, content) => {
+            if (!/^\s*(?:<strong>)?Source:(?:<\/strong>)?/i.test(content)) return block;
+            const normalized = content.replace(/^\s*(?:<strong>)?Source:(?:<\/strong>)?/i,
+                "<strong>Source:</strong>");
+            return `<${tag}${attrs}><span class="source-line"><em>${normalized}</em></span></${tag}>`;
+        }
     );
+}
+
+function cleanMath(text) {
+    const greek = {
+        alpha: "α", beta: "β", gamma: "γ", Gamma: "Γ", delta: "δ", Delta: "Δ",
+        epsilon: "ε", varepsilon: "ϵ", zeta: "ζ", eta: "η", theta: "θ", Theta: "Θ",
+        iota: "ι", kappa: "κ", lambda: "λ", Lambda: "Λ", mu: "μ", nu: "ν",
+        xi: "ξ", Xi: "Ξ", pi: "π", Pi: "Π", rho: "ρ", sigma: "σ", Sigma: "Σ",
+        tau: "τ", upsilon: "υ", phi: "φ", Phi: "Φ", varphi: "ϕ", chi: "χ",
+        psi: "ψ", Psi: "Ψ", omega: "ω", Omega: "Ω"
+    };
+    const symbols = {
+        times: "×", cdot: "·", pm: "±", mp: "∓", le: "≤", leq: "≤", ge: "≥",
+        geq: "≥", ne: "≠", neq: "≠", approx: "≈", propto: "∝", infty: "∞",
+        to: "→", rightarrow: "→", leftarrow: "←", leftrightarrow: "↔", partial: "∂",
+        nabla: "∇", sum: "∑", int: "∫", degree: "°", circ: "°", therefore: "∴",
+        micro: "µ", ang: "Å"
+    };
+    const superscripts = {
+        "0":"⁰", "1":"¹", "2":"²", "3":"³", "4":"⁴", "5":"⁵", "6":"⁶",
+        "7":"⁷", "8":"⁸", "9":"⁹", "+":"⁺", "-":"⁻", "−":"⁻", "=":"⁼",
+        "(":"⁽", ")":"⁾", "n":"ⁿ", "i":"ⁱ"
+    };
+    const subscripts = {
+        "0":"₀", "1":"₁", "2":"₂", "3":"₃", "4":"₄", "5":"₅", "6":"₆",
+        "7":"₇", "8":"₈", "9":"₉", "+":"₊", "-":"₋", "=":"₌", "(":"₍",
+        ")":"₎", "a":"ₐ", "e":"ₑ", "h":"ₕ", "i":"ᵢ", "j":"ⱼ", "k":"ₖ",
+        "l":"ₗ", "m":"ₘ", "n":"ₙ", "o":"ₒ", "p":"ₚ", "r":"ᵣ", "s":"ₛ",
+        "t":"ₜ", "u":"ᵤ", "v":"ᵥ", "x":"ₓ"
+    };
+
+    const scriptText = (value, table, marker) => {
+        const chars = Array.from(value);
+        if (chars.every(ch => Object.prototype.hasOwnProperty.call(table, ch))) {
+            return chars.map(ch => table[ch]).join("");
+        }
+        // Keep unsupported script text explicit instead of silently deleting it.
+        return `${marker}(${value})`;
+    };
+
+    const normalizeFragment = (value) => value
+        .replace(/\\text\{([^{}]*)\}/g, "$1")
+        .replace(/\\([A-Za-z]+)\b/g, (match, name) => greek[name] || symbols[name] || match)
+        .replace(/([A-Za-z0-9Α-Ωα-ω])_\{([^{}]+)\}/g,
+            (_, base, sub) => base + scriptText(sub, subscripts, "_"))
+        .replace(/([A-Za-z0-9Α-Ωα-ω])_([A-Za-z0-9+-])/g,
+            (_, base, sub) => base + scriptText(sub, subscripts, "_"))
+        .replace(/([A-Za-z0-9Α-Ωα-ω])\^\{([^{}]+)\}/g,
+            (_, base, sup) => base + scriptText(sup, superscripts, "^"))
+        .replace(/([A-Za-z0-9Α-Ωα-ω])\^([+-]?\d+)/g,
+            (_, base, sup) => base + scriptText(sup, superscripts, "^"))
+        .replace(/([A-Za-z0-9Α-Ωα-ω])\^([A-Za-z])/g,
+            (_, base, sup) => base + scriptText(sup, superscripts, "^"))
+        .replace(/\\([,;!])/g, "");
+
+    let result = String(text);
+    // Normalize delimited math first, including longer display-math blocks.
+    result = result.replace(/\$\$([\s\S]+?)\$\$/g, (_, inner) => normalizeFragment(inner));
+    result = result.replace(/\$([^$\n]+?)\$/g, (_, inner) => normalizeFragment(inner));
+    // Also accept common un-delimited scientific notation without changing ordinary hyphens.
+    result = result.replace(/\b(10)\^\{([+-]?\d+)\}/g,
+        (_, base, exp) => base + scriptText(exp, superscripts, "^"));
+    result = result.replace(/\b(10)\^([+-]?\d+)\b/g,
+        (_, base, exp) => base + scriptText(exp, superscripts, "^"));
+    // Normalize simple un-delimited variable scripts too, without altering filenames with underscores.
+    result = result.replace(/\b([A-Za-zΑ-Ωα-ω])_\{([^{}]+)\}/g,
+        (_, base, sub) => base + scriptText(sub, subscripts, "_"));
+    result = result.replace(/\b([A-Za-zΑ-Ωα-ω])_([0-9]+)/g,
+        (_, base, sub) => base + scriptText(sub, subscripts, "_"));
+    result = result.replace(/\b([A-Za-zΑ-Ωα-ω])\^\{([^{}]+)\}/g,
+        (_, base, sup) => base + scriptText(sup, superscripts, "^"));
+    result = result.replace(/\b([A-Za-zΑ-Ωα-ω])\^([+-]?\d+)/g,
+        (_, base, sup) => base + scriptText(sup, superscripts, "^"));
+    // In scientific-unit ranges, PDF extraction sometimes flattens 10⁻² into 10-2.
+    // Normalize this shorthand only when it is immediately followed by a unit or range marker.
+    result = result.replace(/\b10-(\d+)(?=\s*(?:to\b|s\b|m\b|cm\b|mm\b|µm\b|μm\b|nm\b|eV\b|Hz\b))/gi,
+        (_, exp) => "10" + scriptText("-" + exp, superscripts, "^"));
+    // Replace common Greek/symbol commands even if the model omitted math delimiters.
+    result = result.replace(/\\([A-Za-z]+)\b/g,
+        (match, name) => greek[name] || symbols[name] || match);
+    return result;
 }
 
 function escapeHtml(s) {
@@ -605,7 +697,10 @@ function escapeHtml(s) {
 }
 
 function renderMarkdown(text) {
-    const html = styleCitations(marked.parse(cleanMath(text)));
+    let html = marked.parse(cleanMath(text));
+    html = styleAnswerLabels(html);
+    html = styleCitations(html);
+    html = styleSourceLines(html);
     // model output is sanitized before it goes into the page
     return window.DOMPurify ? DOMPurify.sanitize(html) : escapeHtml(text);
 }
