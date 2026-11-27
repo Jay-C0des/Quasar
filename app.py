@@ -11,7 +11,9 @@ from werkzeug.exceptions import HTTPException
 
 load_dotenv()
 
-from step5_generate import answer as rag_answer
+from step3_route import plan_request
+from step4_retrieve import list_sources
+from step5_generate import answer_routed
 
 app = Flask(__name__)
 
@@ -23,6 +25,9 @@ ALLOWED_MODELS = [
     "gemini-3.6-flash",
     "gemini-3.8-flash",
 ]
+
+HISTORY_MAX_ITEMS = 6      # how many recent messages of a chat the server will use
+HISTORY_MAX_CHARS = 1500   # per message
 
 RATE_LIMIT = 5
 WINDOW = 60
@@ -42,6 +47,27 @@ def is_rate_limited(ip):
     request_log[ip].append(now)
     return False
 
+def clean_history(raw):
+    """The browser sends the history, so never trust its shape: validate, trim and tidy it."""
+    if not isinstance(raw, list):
+        return []
+    cleaned = []
+    for item in raw[-HISTORY_MAX_ITEMS:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        text = item.get("text")
+        if role not in ("user", "assistant") or not isinstance(text, str) or not text.strip():
+            continue
+        text = text.strip()[:HISTORY_MAX_CHARS]
+        if cleaned and cleaned[-1]["role"] == role:
+            cleaned[-1]["text"] += "\n\n" + text        # merge back-to-back messages from the same side
+        else:
+            cleaned.append({"role": role, "text": text})
+    while cleaned and cleaned[0]["role"] != "user":      # history must start with the student
+        cleaned.pop(0)
+    return cleaned
+
 @app.errorhandler(Exception)
 def handle_error(e):
     if isinstance(e, HTTPException):
@@ -52,6 +78,10 @@ def handle_error(e):
 def home():
     return render_template("index.html", models=ALLOWED_MODELS)
 
+@app.route("/sources")
+def sources():
+    return jsonify({"sources": list_sources()})
+
 @app.route("/ask", methods=["POST"])
 def ask_gemini():
     if is_rate_limited(client_ip()):
@@ -60,17 +90,31 @@ def ask_gemini():
     data = request.get_json(silent=True) or {}
     prompt = data.get("prompt", "").strip()
     model = data.get("model", "gemini-3.5-flash-lite").strip()
-    file_data = data.get("fileData")
-    file_mime = ata.get("fileMime")
 
     if not prompt:
         return jsonify({"error": "Prompt cannot be empty"}), 400
     if model not in ALLOWED_MODELS:
         return jsonify({"error": "Invalid model selected"}), 400
 
-    contents = [prompt]
-    if file_data and file_mime:
-        contents.append(types.Part.from_bytes(data=base64.b64decode(file_data), mime_type=file_mime))
+    files = data.get("files", [])
+    history = clean_history(data.get("history"))
+
+    # earlier turns as normal chat turns, then the new message (plus any files)
+    contents = []
+    for h in history:
+        contents.append(types.Content(
+            role="user" if h["role"] == "user" else "model",
+            parts=[types.Part(text=h["text"])],
+        ))
+
+    parts = [types.Part(text=prompt)]
+    for f in files:
+        if f.get("fileData") and f.get("fileMime"):
+            parts.append(types.Part.from_bytes(
+                data=base64.b64decode(f["fileData"]),
+                mime_type=f["fileMime"]
+            ))
+    contents.append(types.Content(role="user", parts=parts))
 
     response = client.models.generate_content(
         model=model,
@@ -91,12 +135,22 @@ def ask_docs():
     if not prompt:
         return jsonify({"error": "Prompt cannot be empty"}), 400
 
-    style = data.get("style", "standard")
+    style = data.get("style", "auto")
     custom = data.get("custom", "")
+    source = data.get("source") or None
+    if source and source not in list_sources():
+        source = None
+    history = clean_history(data.get("history"))
 
-    text, hits = rag_answer(prompt, style, custom)
+    plan = plan_request(prompt, style, history)
+    print(f"[plan] {plan}", flush=True)   # handy for checking how follow-ups were understood
+    text, hits = answer_routed(prompt, plan, custom, source, history)
     pages = sorted({f"{h['source']} p.{h['page']}" for h in hits})
-    return jsonify({"response": text, "sources": pages})
+    return jsonify({
+        "response": text,
+        "sources": pages,
+        "plan": {k: plan[k] for k in ("intent", "topics", "style", "routed")},
+    })
 
 if __name__ == "__main__":
     app.run(debug=True)
