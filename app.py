@@ -61,7 +61,7 @@ def ask_gemini():
     prompt = data.get("prompt", "").strip()
     model = data.get("model", "gemini-3.5-flash-lite").strip()
     file_data = data.get("fileData")
-    file_mime = data.get("fileMime")
+    file_mime = ata.get("fileMime")
 
     if not prompt:
         return jsonify({"error": "Prompt cannot be empty"}), 400
