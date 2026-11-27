@@ -26,6 +26,9 @@ ALLOWED_MODELS = [
     "gemini-3.8-flash",
 ]
 
+HISTORY_MAX_ITEMS = 6      # how many recent messages of a chat the server will use
+HISTORY_MAX_CHARS = 1500   # per message
+
 RATE_LIMIT = 5
 WINDOW = 60
 request_log = defaultdict(list)
@@ -43,6 +46,27 @@ def is_rate_limited(ip):
         return True
     request_log[ip].append(now)
     return False
+
+def clean_history(raw):
+    """The browser sends the history, so never trust its shape: validate, trim and tidy it."""
+    if not isinstance(raw, list):
+        return []
+    cleaned = []
+    for item in raw[-HISTORY_MAX_ITEMS:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        text = item.get("text")
+        if role not in ("user", "assistant") or not isinstance(text, str) or not text.strip():
+            continue
+        text = text.strip()[:HISTORY_MAX_CHARS]
+        if cleaned and cleaned[-1]["role"] == role:
+            cleaned[-1]["text"] += "\n\n" + text        # merge back-to-back messages from the same side
+        else:
+            cleaned.append({"role": role, "text": text})
+    while cleaned and cleaned[0]["role"] != "user":      # history must start with the student
+        cleaned.pop(0)
+    return cleaned
 
 @app.errorhandler(Exception)
 def handle_error(e):
@@ -73,14 +97,24 @@ def ask_gemini():
         return jsonify({"error": "Invalid model selected"}), 400
 
     files = data.get("files", [])
+    history = clean_history(data.get("history"))
 
-    contents = [prompt]
+    # earlier turns as normal chat turns, then the new message (plus any files)
+    contents = []
+    for h in history:
+        contents.append(types.Content(
+            role="user" if h["role"] == "user" else "model",
+            parts=[types.Part(text=h["text"])],
+        ))
+
+    parts = [types.Part(text=prompt)]
     for f in files:
         if f.get("fileData") and f.get("fileMime"):
-            contents.append(types.Part.from_bytes(
+            parts.append(types.Part.from_bytes(
                 data=base64.b64decode(f["fileData"]),
                 mime_type=f["fileMime"]
             ))
+    contents.append(types.Content(role="user", parts=parts))
 
     response = client.models.generate_content(
         model=model,
@@ -106,9 +140,11 @@ def ask_docs():
     source = data.get("source") or None
     if source and source not in list_sources():
         source = None
+    history = clean_history(data.get("history"))
 
-    plan = plan_request(prompt, style)
-    text, hits = answer_routed(prompt, plan, custom, source)
+    plan = plan_request(prompt, style, history)
+    print(f"[plan] {plan}", flush=True)   # handy for checking how follow-ups were understood
+    text, hits = answer_routed(prompt, plan, custom, source, history)
     pages = sorted({f"{h['source']} p.{h['page']}" for h in hits})
     return jsonify({
         "response": text,
