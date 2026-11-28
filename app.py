@@ -198,7 +198,6 @@ def ask_gemini():
     files = data.get("files", [])
     history = clean_history(data.get("history"))
 
-    # Earlier turns are added as normal chat turns.
     contents = []
 
     for h in history:
@@ -207,10 +206,8 @@ def ask_gemini():
             parts=[types.Part(text=h["text"])],
         ))
 
-    # Add the current question.
     parts = [types.Part(text=prompt)]
 
-    # Add attached files.
     for f in files:
         if f.get("fileData") and f.get("fileMime"):
             parts.append(types.Part.from_bytes(
@@ -220,7 +217,6 @@ def ask_gemini():
 
     contents.append(types.Content(role="user", parts=parts))
 
-    # Generate the response using Gemini.
     response = client.models.generate_content(
         model=model,
         contents=contents,
@@ -264,20 +260,44 @@ def ask_docs():
 
     history = clean_history(data.get("history"))
 
-    # Plan the user's request using the AI router.
     plan = plan_request(prompt, style, history)
 
     print(f"[plan] {plan}", flush=True)
 
-    # Retrieve relevant course material and generate the answer.
-    text, hits = answer_routed(
-        prompt,
-        plan,
-        custom,
-        source,
-        history,
-        model
+    missing_unit_sources = plan.get("missing_unit_sources") or []
+    explicit_sources = plan.get("explicit_sources") or []
+    explicit_units = plan.get("explicit_units") or []
+
+    if missing_unit_sources:
+        unit_label = ", ".join(f"Unit {n}" for n in explicit_units) or "The requested unit"
+        return jsonify({
+            "error_type": "unit_not_indexed",
+            "retryable": False,
+            "error": (
+                f"{unit_label} was recognised, but {', '.join(missing_unit_sources)} is not present "
+                "in the indexed course notes. Check that this PDF is in the data folder and has been "
+                "ingested, or choose a different unit."
+            )
+        }), 404
+
+    if explicit_sources and source and source not in explicit_sources:
+        return jsonify({
+            "error_type": "unit_source_conflict",
+            "retryable": False,
+            "error": (
+                f"Your message asks about {', '.join(explicit_sources)}, but the 'Limit to one PDF' "
+                f"setting in Settings is currently set to {source}. Please either change the PDF filter "
+                "to match, set it back to 'All course PDFs', or remove the unit mention from your message."
+            )
+        }), 409
+
+    print(
+        f"[source-selection] explicit_units={explicit_units} dropdown={source} "
+        f"effective={explicit_sources or (source or 'all documents')}",
+        flush=True,
     )
+
+    text, hits = answer_routed(prompt, plan, custom, source, history, model)
 
     pages = sorted({
         f"{h['source']} p.{h['page']}"
@@ -291,6 +311,10 @@ def ask_docs():
             k: plan[k]
             for k in ("intent", "topics", "style", "routed")
         },
+        "question_spec": plan.get("question_spec"),
+        "explicit_units": plan.get("explicit_units", []),
+        "explicit_sources": plan.get("explicit_sources", []),
+        "unit_only_request": bool(plan.get("unit_only_request")),
         "model": model,
     })
 

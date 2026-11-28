@@ -12,7 +12,9 @@ client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 EMBED_MODEL = "gemini-embedding-001"
 TOP_K = 6          # chunks for a single-topic question
 PER_TOPIC = 3      # chunks per query when the question has several topics
-MAX_CHUNKS = 9     # cap for the prompt size
+MAX_CHUNKS = 9     # cap for ordinary topic-search prompts
+UNIT_SAMPLE_INITIAL = 36  # broad coverage for whole-unit question generation
+UNIT_SAMPLE_EXPANDED = 56 # one controlled expansion if the first generation lacks evidence
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 _state = {}
 
@@ -52,22 +54,36 @@ def embed_queries(texts):
     return [np.array(e.values, dtype=np.float32) for e in result.embeddings]
 
 def retrieve(question, k=TOP_K, queries=None, source=None,
-             per_topic=PER_TOPIC, max_chunks=MAX_CHUNKS):
+             per_topic=PER_TOPIC, max_chunks=MAX_CHUNKS, strict_source=False):
+    """
+    source: None, a single filename, or a list of filenames (for multi-unit requests).
+    strict_source: when True, a source filter that matches nothing in the index is a hard
+    error (raises ValueError) instead of being silently dropped. Used for explicit unit
+    requests, where falling back to an unfiltered search would be wrong. The general-purpose
+    "Limit to one PDF" dropdown in Settings keeps the old, looser default (strict_source=False)
+    since app.py already validates that source against list_sources() before calling here.
+    """
     vecs, meta = _load_index()
 
-    if queries:                          # rewritten queries from the router
+    if queries:
         search_queries = queries[:3]
         multi = len(search_queries) > 1
-    else:                                # old behaviour (router unavailable)
+    else:
         topics = split_topics(question)
         search_queries = [question] + topics
         multi = bool(topics)
 
-    mask = None
+    sources = None
     if source:
-        mask = np.array([m["source"] == source for m in meta])
+        sources = [source] if isinstance(source, str) else list(source)
+
+    mask = None
+    if sources:
+        mask = np.array([m["source"] in sources for m in meta])
         if not mask.any():
-            mask = None
+            if strict_source:
+                raise ValueError(f"No indexed passages found for source(s): {sources}")
+            mask = None  # legacy fallback, kept only for the non-strict dropdown path
 
     embeddings = embed_queries(search_queries)
 
@@ -83,7 +99,6 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
             top = [i for i in top if mask[i]]
         ranked.append([(int(i), float(sims[i])) for i in top])
 
-    # Round-robin so every topic gets a fair share of the chunks
     chosen, seen = [], set()
     for rank in range(per_query):
         for results in ranked:
@@ -104,6 +119,144 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
         }
         for i, score in chosen
     ]
+
+def _safe_page_number(value):
+    """Convert page metadata to an integer for stable document ordering."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _allocate_source_budgets(source_entries, total_budget):
+    """Distribute a chunk budget evenly across requested documents without
+    assigning more chunks to a source than it actually contains."""
+    sources = list(source_entries)
+    budgets = {source: 0 for source in sources}
+    capacities = {source: len(source_entries[source]) for source in sources}
+    remaining = min(max(0, int(total_budget)), sum(capacities.values()))
+
+    while remaining:
+        progressed = False
+        for source in sources:
+            if budgets[source] < capacities[source] and remaining > 0:
+                budgets[source] += 1
+                remaining -= 1
+                progressed = True
+        if not progressed:
+            break
+    return budgets
+
+
+def retrieve_unit_sample(sources, k=UNIT_SAMPLE_INITIAL):
+    """Build a broad, page-diverse sample from the complete requested unit(s).
+
+    Unlike semantic retrieval, whole-unit practice requests should not depend
+    on a single query embedding. The first pass samples across the full page
+    range, selecting at least one passage from as many distinct pages as the
+    budget permits. If the budget exceeds the number of pages, it adds further
+    chunks from pages that contain multiple chunks.
+
+    A requested source that is absent from the index is a hard error. This
+    function never falls back to another document.
+    """
+    _, meta = _load_index()
+    if isinstance(sources, str):
+        requested = [sources]
+    else:
+        requested = list(sources or [])
+
+    # Preserve order while removing duplicates.
+    requested = list(dict.fromkeys(requested))
+    if not requested:
+        raise ValueError("Whole-unit retrieval requires at least one source filename.")
+
+    indexed_sources = {item.get("source") for item in meta}
+    missing = [source for source in requested if source not in indexed_sources]
+    if missing:
+        raise ValueError(f"No indexed passages found for requested source(s): {missing}")
+
+    source_entries = {
+        source: [
+            (index, item)
+            for index, item in enumerate(meta)
+            if item.get("source") == source and str(item.get("text", "")).strip()
+        ]
+        for source in requested
+    }
+    empty_sources = [source for source, entries in source_entries.items() if not entries]
+    if empty_sources:
+        raise ValueError(f"Requested source(s) contain no readable indexed passages: {empty_sources}")
+
+    budget = max(len(requested), int(k))
+    budgets = _allocate_source_budgets(source_entries, budget)
+    selected = []
+
+    for source in requested:
+        entries = sorted(
+            source_entries[source],
+            key=lambda pair: (_safe_page_number(pair[1].get("page")), pair[0]),
+        )
+        source_budget = budgets[source]
+        if source_budget <= 0:
+            continue
+
+        by_page = {}
+        for index, item in entries:
+            page = _safe_page_number(item.get("page"))
+            by_page.setdefault(page, []).append((index, item))
+
+        pages = sorted(by_page)
+        chosen_for_source = []
+        seen_indices = set()
+
+        # Pass 1: choose one passage from pages distributed over the entire unit.
+        page_count = min(source_budget, len(pages))
+        page_positions = np.linspace(0, len(pages) - 1, num=page_count, dtype=int)
+        for position in page_positions:
+            page = pages[int(position)]
+            page_entries = by_page[page]
+            index, item = page_entries[0]
+            if index not in seen_indices:
+                seen_indices.add(index)
+                chosen_for_source.append((index, item))
+
+        # Pass 2: if the unit has fewer pages than the budget, include additional
+        # chunks from multi-chunk pages, spaced over the remaining document content.
+        remaining_entries = [pair for pair in entries if pair[0] not in seen_indices]
+        needed = source_budget - len(chosen_for_source)
+        if needed > 0 and remaining_entries:
+            positions = np.linspace(
+                0,
+                len(remaining_entries) - 1,
+                num=min(needed, len(remaining_entries)),
+                dtype=int,
+            )
+            for position in positions:
+                index, item = remaining_entries[int(position)]
+                if index not in seen_indices:
+                    seen_indices.add(index)
+                    chosen_for_source.append((index, item))
+
+        # Preserve page/document order in the final prompt for easier source review.
+        chosen_for_source.sort(
+            key=lambda pair: (_safe_page_number(pair[1].get("page")), pair[0])
+        )
+        for index, item in chosen_for_source:
+            selected.append({
+                "text": item.get("text", ""),
+                "source": source,
+                "page": item.get("page", "?"),
+                "score": None,
+                "unit_sample": True,
+            })
+
+    print(
+        f"[unit-retrieval] requested={requested} budgets={budgets} "
+        f"returned={len(selected)} pages={len({(h['source'], h['page']) for h in selected})}",
+        flush=True,
+    )
+    return selected
 
 
 def retrieve_all_documents(per_document=5, max_chunks=40):
@@ -126,7 +279,6 @@ def retrieve_all_documents(per_document=5, max_chunks=40):
     if not sources:
         return []
 
-    # Keep all documents represented while limiting the total prompt size.
     budget_per_document = max(1, min(per_document, max_chunks // len(sources)))
     selected = []
 
@@ -136,8 +288,6 @@ def retrieve_all_documents(per_document=5, max_chunks=40):
             key=lambda pair: (int(pair[1].get("page", 0)), pair[0])
         )
 
-        # Prefer distinct pages. If a PDF has fewer pages than the sampling
-        # budget, use multiple chunks from its available pages where possible.
         by_page = {}
         for index, item in entries:
             by_page.setdefault(int(item.get("page", 0)), []).append((index, item))
@@ -158,8 +308,6 @@ def retrieve_all_documents(per_document=5, max_chunks=40):
                 seen_indices.add(index)
                 chosen_for_source.append((index, item))
 
-        # If the PDF has only a few distinct pages, fill remaining slots with
-        # evenly spaced additional chunks (for example, long pages split twice).
         if len(chosen_for_source) < budget_per_document:
             remaining = [pair for pair in entries if pair[0] not in seen_indices]
             needed = budget_per_document - len(chosen_for_source)
