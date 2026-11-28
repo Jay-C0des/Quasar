@@ -179,7 +179,17 @@
         .messages { flex: 1; overflow-y: auto; padding: 1.25rem 1rem; }
         .msg { max-width: 860px; margin: 0 auto 1.1rem; display: flex; }
         .msg.user { justify-content: flex-end; }
-        .bubble { border-radius: 16px; padding: 0.75rem 1rem; line-height: 1.65; overflow-wrap: anywhere; }
+
+        .bubble {
+            min-width: 0;
+            border-radius: 16px;
+            padding: 0.75rem 1rem;
+            line-height: 1.65;
+            overflow-wrap: break-word;
+            word-break: normal;
+            hyphens: none;
+        }
+
         .msg.user .bubble {
             background: #2a2250;
             border: 1px solid #3d3470;
@@ -187,12 +197,14 @@
             white-space: pre-wrap;
             border-bottom-right-radius: 4px;
         }
+
         .msg.assistant .bubble {
             background: #1c1f25;
             border: 1px solid #30343d;
             width: 100%;
             border-bottom-left-radius: 4px;
         }
+
         .error-text { color: #ff6b6b; }
         .file-tags { margin-top: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.35rem; }
         .file-tag {
@@ -204,9 +216,17 @@
             color: #c4b5fd;
             white-space: normal;
         }
+
+        /* ---------- Markdown formatting ---------- */
         .md > :first-child { margin-top: 0; }
         .md > :last-child { margin-bottom: 0; }
-        .md h1, .md h2, .md h3, .md h4 { color: #c4b5fd; margin-top: 1rem; font-size: 1.15rem; }
+
+        .md h1, .md h2, .md h3, .md h4 {
+            color: #c4b5fd;
+            margin-top: 1rem;
+            font-size: 1.15rem;
+        }
+
         .md code {
             background: #0d0f14;
             padding: 2px 6px;
@@ -214,6 +234,7 @@
             color: #a78bfa;
             font-size: 0.9em;
         }
+
         .md pre {
             background: #0d0f14;
             padding: 1rem;
@@ -221,22 +242,72 @@
             overflow-x: auto;
             border: 1px solid #2a2d35;
         }
+
         .md pre code { background: none; padding: 0; color: #e2e8f0; }
         .md hr { border-color: #30343d; }
         .md strong { color: #e2e8f0; }
         .md ul, .md ol { padding-left: 1.5rem; }
-        .md table { border-collapse: collapse; display: block; overflow-x: auto; margin: 0.75rem 0; }
-        .md th, .md td { border: 1px solid #353942; padding: 0.4rem 0.7rem; }
+        .md { min-width: 0; }
+
+        .md p, .md li {
+            overflow-wrap: break-word;
+            word-break: normal;
+            hyphens: none;
+        }
+
+        /* ---------- Responsive tables ---------- */
+        .md .table-scroll {
+            width: 100%;
+            max-width: 100%;
+            overflow-x: auto;
+            overscroll-behavior-x: contain;
+            margin: 0.75rem 0;
+            scrollbar-width: thin;
+        }
+
+        .md table {
+            border-collapse: collapse;
+            width: 100%;
+            min-width: 650px;
+            table-layout: auto;
+            margin: 0;
+        }
+
+        .md th, .md td {
+            border: 1px solid #353942;
+            padding: 0.55rem 0.7rem;
+            vertical-align: top;
+            white-space: normal;
+            word-break: normal;
+            overflow-wrap: normal;
+            hyphens: none;
+        }
+
+        .md th:first-child, .md td:first-child {
+            width: 190px;
+            min-width: 175px;
+        }
+
+        .md th:not(:first-child), .md td:not(:first-child) {
+            min-width: 210px;
+        }
+
         .md th { background: #23262e; color: #c4b5fd; }
+
+        /* ---------- Sources and scientific notation ---------- */
         .md .citation { color: #969ba6; }
+
         .md .source-line {
             color: #969ba6;
             font-style: italic;
             font-size: 0.92em;
         }
+
         .md .source-line strong { color: inherit; font-weight: 700; }
+
         .md sup { font-size: 0.78em; vertical-align: super; line-height: 0; }
         .md sub { font-size: 0.78em; vertical-align: sub; line-height: 0; }
+
         .msg-meta {
             margin-top: 0.75rem;
             padding-top: 0.5rem;
@@ -244,8 +315,10 @@
             font-size: 0.8rem;
             color: #8a8f98;
         }
+
         .meta-row { display: flex; align-items: center; gap: 0.6rem; }
         .meta-line { margin-top: 0.35rem; font-style: italic; }
+
         .model-badge {
             font-size: 0.75rem;
             background: #2a2d35;
@@ -253,6 +326,7 @@
             padding: 3px 10px;
             border-radius: 20px;
         }
+
         .copy-btn {
             margin-left: auto;
             background: none;
@@ -262,16 +336,22 @@
             padding: 2px 10px;
             font-size: 0.8rem;
         }
+
         .copy-btn:hover { background: #2a2d35; color: #fff; }
         .dots span { animation: blink 1.2s infinite; }
         .dots span:nth-child(2) { animation-delay: 0.2s; }
         .dots span:nth-child(3) { animation-delay: 0.4s; }
-        @keyframes blink { 0%, 80%, 100% { opacity: 0.2; } 40% { opacity: 1; } }
+
+        @keyframes blink {
+            0%, 80%, 100% { opacity: 0.2; }
+            40% { opacity: 1; }
+        }
 
         /* ---------- Empty state ---------- */
         .empty { max-width: 700px; margin: 6vh auto 0; text-align: center; }
         .empty h1 { font-size: clamp(1.8rem, 3vw + 1rem, 3rem); font-weight: 700; }
         .examples { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1.5rem; }
+
         .example-btn {
             background: #1c1f25;
             border: 1px solid #353942;
@@ -280,10 +360,12 @@
             padding: 0.65rem 1rem;
             text-align: left;
         }
+
         .example-btn:hover { border-color: #7358e8; background: #1b1830; }
 
         /* ---------- Composer ---------- */
         .composer-wrap { padding: 0.5rem 1rem 1rem; }
+
         .composer {
             max-width: 860px;
             margin: 0 auto;
@@ -293,7 +375,9 @@
             padding: 0.6rem 0.75rem;
             transition: border-color 0.15s, background 0.15s;
         }
+
         .composer.dragover { border-color: #7358e8; background: #1b1830; }
+
         .composer textarea {
             width: 100%;
             resize: none;
@@ -305,9 +389,18 @@
             line-height: 1.5;
             max-height: 200px;
         }
+
         .composer textarea::placeholder { color: #888; }
-        .composer-row { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.4rem; }
+
+        .composer-row {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            margin-top: 0.4rem;
+        }
+
         .hint { flex: 1; min-width: 0; font-size: 0.75rem; color: #8a8f98; }
+
         .send-btn {
             background: #7358e8;
             border: none;
@@ -316,10 +409,24 @@
             padding: 0.4rem 1.1rem;
             font-size: 1rem;
         }
+
         .send-btn:hover:not(:disabled) { background: #8269ee; }
         .send-btn:disabled { opacity: 0.5; }
-        #ragNote { font-size: 0.8rem; color: #ffc46b; margin-bottom: 0.4rem; display: none; }
-        #fileMessages { color: #ffc46b; font-size: 0.8rem; white-space: pre-line; margin-bottom: 0.4rem; }
+
+        #ragNote {
+            font-size: 0.8rem;
+            color: #ffc46b;
+            margin-bottom: 0.4rem;
+            display: none;
+        }
+
+        #fileMessages {
+            color: #ffc46b;
+            font-size: 0.8rem;
+            white-space: pre-line;
+            margin-bottom: 0.4rem;
+        }
+
         #fileMessages:empty { display: none; }
 
         /* ---------- Attachment rows ---------- */
@@ -331,7 +438,9 @@
             flex-direction: column;
             gap: 0.4rem;
         }
+
         .file-list:empty { display: none; }
+
         .file-item {
             display: flex;
             align-items: center;
@@ -342,6 +451,7 @@
             border-left: 4px solid #7358e8;
             border-radius: 10px;
         }
+
         .file-num {
             flex: none;
             width: 1.5rem;
@@ -353,6 +463,7 @@
             display: grid;
             place-items: center;
         }
+
         .file-thumb {
             flex: none;
             width: 36px;
@@ -362,6 +473,7 @@
             background: #0d0f14;
             border: 1px solid #353942;
         }
+
         .file-pdf {
             display: grid;
             place-items: center;
@@ -371,7 +483,9 @@
             background: #2a1a1f;
             border-color: #4a2a33;
         }
+
         .file-info { flex: 1; min-width: 0; }
+
         .file-name {
             display: block;
             overflow: hidden;
@@ -379,7 +493,9 @@
             white-space: nowrap;
             font-size: 0.9rem;
         }
+
         .file-meta { color: #8a8f98; font-size: 0.75rem; }
+
         .remove-btn {
             flex: none;
             background: none;
@@ -390,7 +506,13 @@
             font-size: 0.8rem;
             cursor: pointer;
         }
-        .remove-btn:hover, .remove-btn:focus-visible { background: #3a1f26; color: #ffb3b3; outline: none; }
+
+        .remove-btn:hover, .remove-btn:focus-visible {
+            background: #3a1f26;
+            color: #ffb3b3;
+            outline: none;
+        }
+
         .file-header {
             display: flex;
             justify-content: space-between;
@@ -403,14 +525,19 @@
         /* ---------- Mobile ---------- */
         @media (max-width: 768px) {
             .menu-btn { display: inline-flex; }
+
             .sidebar {
                 position: fixed;
-                left: 0; top: 0; bottom: 0;
+                left: 0;
+                top: 0;
+                bottom: 0;
                 z-index: 30;
                 transform: translateX(-100%);
                 transition: transform 0.2s;
             }
+
             .sidebar.open { transform: none; }
+
             .backdrop.show {
                 display: block;
                 position: fixed;
@@ -418,16 +545,295 @@
                 background: rgba(0, 0, 0, 0.55);
                 z-index: 20;
             }
+
             .settings-btn span { display: none; }
         }
+
         input.form-control mb-3 {
             background: #13151a !important;
             color: white !important;
         }
+
+        /* ==========================================================
+           QUASAR APPEARANCE SYSTEM
+           Theme and accent values are controlled by body data attributes.
+           ========================================================== */
+        body {
+            --accent-color: #7358e8;
+            --accent-hover: #8269ee;
+            --accent-rgb: 115, 88, 232;
+            --accent-foreground: #ffffff;
+            --page-bg: #111318;
+            --page-text: #f1f1f1;
+            --sidebar-bg: rgba(17, 19, 24, 0.96);
+            --topbar-bg: rgba(17, 19, 24, 0.82);
+            --panel-bg: #1c1f25;
+            --panel-alt: #13151a;
+            --panel-raised: #23262e;
+            --border-color: #30343d;
+            --border-strong: #353942;
+            --muted-color: #8a8f98;
+            --code-bg: #0d0f14;
+            --table-head-bg: #23262e;
+            --assistant-bubble: #1c1f25;
+            --user-bubble: rgba(115, 88, 232, 0.19);
+            --user-border: rgba(115, 88, 232, 0.42);
+            --input-text: #f1f1f1;
+            --source-color: #969ba6;
+            background-color: var(--page-bg);
+            color: var(--page-text);
+            background-image: radial-gradient(
+                circle at 50% 50%,
+                rgba(var(--accent-rgb), 0.18) 0%,
+                var(--page-bg) 52%
+            );
+            transition: background-color 0.18s ease, color 0.18s ease;
+        }
+
+        body[data-accent="blue"] {
+            --accent-color: #3b82f6;
+            --accent-hover: #60a5fa;
+            --accent-rgb: 59, 130, 246;
+        }
+        body[data-accent="green"] {
+            --accent-color: #22c55e;
+            --accent-hover: #4ade80;
+            --accent-rgb: 34, 197, 94;
+        }
+        body[data-accent="yellow"] {
+            --accent-color: #eab308;
+            --accent-hover: #facc15;
+            --accent-rgb: 234, 179, 8;
+            --accent-foreground: #24200d;
+        }
+        body[data-accent="orange"] {
+            --accent-color: #f97316;
+            --accent-hover: #fb923c;
+            --accent-rgb: 249, 115, 22;
+        }
+        body[data-accent="red"] {
+            --accent-color: #ef4444;
+            --accent-hover: #f87171;
+            --accent-rgb: 239, 68, 68;
+        }
+        body[data-accent="pink"] {
+            --accent-color: #ec4899;
+            --accent-hover: #f472b6;
+            --accent-rgb: 236, 72, 153;
+        }
+
+        body[data-theme="light"] {
+            --page-bg: #f4f6fb;
+            --page-text: #202431;
+            --sidebar-bg: #fbfcff;
+            --topbar-bg: rgba(255, 255, 255, 0.92);
+            --panel-bg: #ffffff;
+            --panel-alt: #f4f6fa;
+            --panel-raised: #edf0f6;
+            --border-color: #dce1ea;
+            --border-strong: #cbd2df;
+            --muted-color: #687386;
+            --code-bg: #f0f2f7;
+            --table-head-bg: #edf0f7;
+            --assistant-bubble: #ffffff;
+            --user-bubble: rgba(var(--accent-rgb), 0.11);
+            --user-border: rgba(var(--accent-rgb), 0.30);
+            --input-text: #202431;
+            --source-color: #737e90;
+            background-image: radial-gradient(
+                circle at 50% 50%,
+                rgba(var(--accent-rgb), 0.10) 0%,
+                var(--page-bg) 54%
+            );
+        }
+
+        /* Main surfaces */
+        body, .main, .messages { color: var(--page-text); }
+        .sidebar { background: var(--sidebar-bg); border-color: var(--border-color); }
+        .topbar { background: var(--topbar-bg); border-color: var(--border-color); }
+        .settings { background: var(--panel-alt); border-color: var(--border-color); }
+        .side-bottom { border-color: var(--border-color); color: var(--muted-color); }
+        .chat-open { color: var(--page-text); }
+        .chat-date { color: var(--muted-color); }
+        .chat-item:hover { background: rgba(var(--accent-rgb), 0.08); }
+        .chat-item.active { background: rgba(var(--accent-rgb), 0.18); }
+
+        /* Accent-driven controls */
+        .new-chat, .send-btn {
+            background: var(--accent-color) !important;
+            color: var(--accent-foreground) !important;
+        }
+        .new-chat:hover, .send-btn:hover:not(:disabled) {
+            background: var(--accent-hover) !important;
+        }
+        .icon-btn, .settings-btn {
+            border-color: var(--border-strong);
+            color: var(--page-text);
+        }
+        .icon-btn:hover, .settings-btn:hover {
+            background: var(--panel-raised);
+            color: var(--page-text);
+        }
+        .settings-btn:focus-visible, .icon-btn:focus-visible,
+        .new-chat:focus-visible, .send-btn:focus-visible,
+        .accent-swatch:focus-visible {
+            outline: 2px solid var(--accent-color);
+            outline-offset: 2px;
+        }
+
+        /* Inputs */
+        .settings select.form-select,
+        .settings textarea.form-control {
+            background-color: var(--panel-bg) !important;
+            color: var(--input-text) !important;
+            border-color: var(--border-strong) !important;
+        }
+        .settings select.form-select option {
+            background: var(--panel-bg);
+            color: var(--input-text);
+        }
+        .settings .form-label { color: var(--muted-color) !important; }
+        .settings textarea::placeholder { color: var(--muted-color) !important; }
+        .composer {
+            background: var(--panel-bg);
+            border-color: var(--border-strong);
+        }
+        .composer textarea { color: var(--input-text); }
+        .composer textarea::placeholder { color: var(--muted-color); }
+        .hint, .file-meta { color: var(--muted-color); }
+
+        /* Message bubbles */
+        .msg.assistant .bubble {
+            background: var(--assistant-bubble);
+            border-color: var(--border-color);
+            color: var(--page-text);
+        }
+        .msg.user .bubble {
+            background: var(--user-bubble);
+            border-color: var(--user-border);
+            color: var(--page-text);
+        }
+
+        /* Markdown and tables */
+        .md h1, .md h2, .md h3, .md h4 { color: var(--accent-color); }
+        .md strong { color: var(--page-text); }
+        .md code {
+            background: var(--code-bg);
+            color: var(--accent-color);
+        }
+        .md pre {
+            background: var(--code-bg);
+            border-color: var(--border-color);
+        }
+        .md pre code { color: var(--page-text); }
+        .md th {
+            background: var(--table-head-bg);
+            color: var(--accent-color);
+        }
+        .md th, .md td { border-color: var(--border-strong); }
+        .md .source-line, .md .citation { color: var(--source-color); }
+        .md .source-line strong { color: inherit; }
+        .msg-meta { border-color: var(--border-color); color: var(--muted-color); }
+        .model-badge { background: var(--panel-raised); color: var(--muted-color); }
+        .copy-btn { border-color: var(--border-strong); color: var(--muted-color); }
+        .copy-btn:hover { background: var(--panel-raised); color: var(--page-text); }
+
+        /* Attachments and empty-state cards */
+        .file-item { background: var(--panel-alt); border-color: var(--border-strong); border-left-color: var(--accent-color); }
+        .file-num { background: var(--panel-raised); color: var(--accent-color); }
+        .file-thumb { background: var(--code-bg); border-color: var(--border-strong); }
+        .file-header { color: var(--muted-color); }
+        .example-btn { background: var(--panel-bg); border-color: var(--border-strong); color: var(--page-text); }
+        .example-btn:hover { border-color: var(--accent-color); background: rgba(var(--accent-rgb), 0.08); }
+
+        /* Appearance panel */
+        .appearance-card {
+            grid-column: 1 / -1;
+            padding: 0.9rem 1rem;
+            border: 1px solid var(--border-strong);
+            border-radius: 12px;
+            background: var(--panel-bg);
+        }
+        .appearance-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            margin-bottom: 0.85rem;
+        }
+        .appearance-title { font-weight: 700; color: var(--page-text); }
+        .appearance-description { color: var(--muted-color); font-size: 0.8rem; margin-top: 0.1rem; }
+        .appearance-preview {
+            width: 34px;
+            height: 34px;
+            flex: none;
+            border-radius: 10px;
+            background: linear-gradient(135deg, var(--accent-color) 0 50%, var(--panel-raised) 50% 100%);
+            border: 1px solid var(--border-strong);
+        }
+        .appearance-controls {
+            display: grid;
+            grid-template-columns: minmax(180px, 0.7fr) minmax(280px, 1.3fr);
+            gap: 1rem 1.5rem;
+            align-items: end;
+        }
+        .appearance-control { min-width: 0; }
+        .appearance-control .form-label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        .accent-swatches {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.55rem;
+            min-height: 38px;
+        }
+        .accent-swatch {
+            width: 32px;
+            height: 32px;
+            display: inline-grid;
+            place-items: center;
+            padding: 0;
+            border: 2px solid transparent;
+            border-radius: 50%;
+            background: transparent;
+            cursor: pointer;
+            transition: transform 0.15s ease, border-color 0.15s ease;
+        }
+        .accent-swatch:hover { transform: translateY(-2px); }
+        .accent-swatch span {
+            display: block;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: var(--swatch-color);
+            border: 1px solid rgba(0, 0, 0, 0.15);
+        }
+        .accent-swatch.active {
+            border-color: var(--accent-color);
+        }
+        .accent-swatch.active span {
+            box-shadow: 0 0 0 2px var(--panel-bg), 0 0 0 3px var(--accent-color);
+        }
+
+        body[data-theme="light"] .file-tag {
+            background: rgba(var(--accent-rgb), 0.08);
+            border-color: var(--user-border);
+            color: var(--accent-color);
+        }
+        body[data-theme="light"] .md hr { border-color: var(--border-color); }
+        body[data-theme="light"] .text-secondary { color: var(--muted-color) !important; }
+
+        @media (max-width: 600px) {
+            .appearance-controls { grid-template-columns: 1fr; gap: 0.8rem; }
+            .appearance-card { padding: 0.8rem; }
+        }
     </style>
 </head>
 
-<body>
+<body data-theme="dark" data-accent="purple">
 <div class="app">
 
     <aside class="sidebar" id="sidebar">
@@ -435,12 +841,15 @@
             <div class="brand">✨ Quasar</div>
             <button type="button" class="new-chat" id="newChatBtn">+ New chat</button>
         </div>
+
         <ul class="chat-list" id="chatList" aria-label="Chat history"></ul>
+
         <div class="side-bottom">
             <button type="button" class="link-btn" id="clearAllChats">Delete all chats</button>
             <span>Made by Jayesh.</span>
         </div>
     </aside>
+
     <div class="backdrop" id="backdrop"></div>
 
     <main class="main">
@@ -504,6 +913,54 @@
                     <textarea id="customText" class="form-control" rows="2"
                         placeholder="e.g. explain in a table with 3 columns"></textarea>
                 </div>
+
+                <!-- Appearance settings: saved locally in this browser. -->
+                <div class="appearance-card">
+                    <div class="appearance-heading">
+                        <div>
+                            <div class="appearance-title">Appearance</div>
+                            <div class="appearance-description">Personalise Quasar's theme and accent colour.</div>
+                        </div>
+                        <span class="appearance-preview" aria-hidden="true"></span>
+                    </div>
+
+                    <div class="appearance-controls">
+                        <div class="appearance-control theme-control">
+                            <label class="form-label mb-1" for="themeSelect">Theme</label>
+                            <select class="form-select" id="themeSelect">
+                                <option value="dark">Dark</option>
+                                <option value="light">Light</option>
+                            </select>
+                        </div>
+
+                        <div class="appearance-control accent-control">
+                            <span class="form-label mb-2">Accent colour</span>
+                            <div class="accent-swatches" role="group" aria-label="Choose accent colour">
+                                <button type="button" class="accent-swatch" data-accent-option="purple" aria-label="Purple accent" aria-pressed="true" title="Purple">
+                                    <span style="--swatch-color: #7358e8"></span>
+                                </button>
+                                <button type="button" class="accent-swatch" data-accent-option="blue" aria-label="Blue accent" aria-pressed="false" title="Blue">
+                                    <span style="--swatch-color: #3b82f6"></span>
+                                </button>
+                                <button type="button" class="accent-swatch" data-accent-option="green" aria-label="Green accent" aria-pressed="false" title="Green">
+                                    <span style="--swatch-color: #22c55e"></span>
+                                </button>
+                                <button type="button" class="accent-swatch" data-accent-option="yellow" aria-label="Yellow accent" aria-pressed="false" title="Yellow">
+                                    <span style="--swatch-color: #eab308"></span>
+                                </button>
+                                <button type="button" class="accent-swatch" data-accent-option="orange" aria-label="Orange accent" aria-pressed="false" title="Orange">
+                                    <span style="--swatch-color: #f97316"></span>
+                                </button>
+                                <button type="button" class="accent-swatch" data-accent-option="red" aria-label="Red accent" aria-pressed="false" title="Red">
+                                    <span style="--swatch-color: #ef4444"></span>
+                                </button>
+                                <button type="button" class="accent-swatch" data-accent-option="pink" aria-label="Pink accent" aria-pressed="false" title="Pink">
+                                    <span style="--swatch-color: #ec4899"></span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </section>
 
@@ -513,10 +970,12 @@
             <div class="composer" id="composer">
                 <div id="ragNote">⚠️ Attachments are only used in Plain Gemini mode. Course notes mode ignores them.</div>
                 <div id="fileMessages" role="alert"></div>
+
                 <div id="fileHeader" class="file-header" style="display:none">
                     <span id="fileCount"></span>
                     <button type="button" class="link-btn" id="clearAllBtn">Remove all</button>
                 </div>
+
                 <ul class="file-list" id="fileList" aria-label="Attached files"></ul>
 
                 <textarea id="prompt" rows="1" placeholder="Ask about Engineering Physics..."></textarea>
@@ -526,6 +985,7 @@
                     <span class="hint">Enter to send · Shift+Enter for a new line · PNG, JPG or PDF, <span id="limitText"></span></span>
                     <button type="button" class="send-btn" id="sendBtn">Send</button>
                 </div>
+
                 <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.pdf" multiple style="display:none">
             </div>
         </footer>
@@ -555,32 +1015,41 @@ function lsGet(key, fallback) {
         return v === null ? fallback : JSON.parse(v);
     } catch (e) { return fallback; }
 }
+
 function lsSet(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
-    catch (e) { return false; }
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+    } catch (e) { return false; }
 }
 
 /* ---------- State ---------- */
 let chats = lsGet(LS_CHATS, []);
 if (!Array.isArray(chats)) chats = [];
+
 let activeId = lsGet(LS_ACTIVE, null);
 if (!chats.some(c => c.id === activeId)) activeId = null;
+
 let busy = false;
 let selectedFiles = [];
 let nextFileId = 1;
 
-function getActive() { return chats.find(c => c.id === activeId) || null; }
+function getActive() {
+    return chats.find(c => c.id === activeId) || null;
+}
 
 function saveChats() {
     chats.sort((a, b) => b.updated - a.updated);
     chats = chats.slice(0, MAX_CHATS);
-    // if the browser storage is full, drop the oldest chats until it fits
+
+    // If the browser storage is full, drop the oldest chats until it fits.
     while (!lsSet(LS_CHATS, chats) && chats.length > 1) chats.pop();
 }
 
 /* ---------- Text helpers ---------- */
 function formatDate(ts) {
     const d = new Date(ts);
+
     return d.toDateString() === new Date().toDateString()
         ? "Today"
         : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -588,7 +1057,12 @@ function formatDate(ts) {
 
 function styleAnswerLabels(html) {
     const labels = "Correct Answer|Explanation|Source|Given|Formula|Working|Calculation|Solution|Final Answer|Answer|Conclusion|Reasoning|Marking Points";
-    const pattern = new RegExp(`(<(?:li|p)\\b[^>]*>\\s*)(${labels}):`, "gi");
+
+    const pattern = new RegExp(
+        `(<(?:li|p)\\b[^>]*>\\s*)(${labels}):`,
+        "gi"
+    );
+
     return html.replace(pattern, "$1<strong>$2:</strong>");
 }
 
@@ -600,123 +1074,271 @@ function styleCitations(html) {
 }
 
 function styleSourceLines(html) {
-    return html.replace(/<(li|p)([^>]*)>([\s\S]*?)<\/\1>/gi,
+    return html.replace(
+        /<(li|p)([^>]*)>([\s\S]*?)<\/\1>/gi,
         (block, tag, attrs, content) => {
-            if (!/^\s*(?:<strong>)?Source:(?:<\/strong>)?/i.test(content)) return block;
-            const normalized = content.replace(/^\s*(?:<strong>)?Source:(?:<\/strong>)?/i,
-                "<strong>Source:</strong>");
+            if (!/^\s*(?:<strong>)?Source:(?:<\/strong>)?/i.test(content)) {
+                return block;
+            }
+
+            const normalized = content.replace(
+                /^\s*(?:<strong>)?Source:(?:<\/strong>)?/i,
+                "<strong>Source:</strong>"
+            );
+
             return `<${tag}${attrs}><span class="source-line"><em>${normalized}</em></span></${tag}>`;
         }
     );
 }
 
+/* ---------- Mathematical notation ---------- */
 function cleanMath(text) {
     const greek = {
-        alpha: "α", beta: "β", gamma: "γ", Gamma: "Γ", delta: "δ", Delta: "Δ",
-        epsilon: "ε", varepsilon: "ϵ", zeta: "ζ", eta: "η", theta: "θ", Theta: "Θ",
-        iota: "ι", kappa: "κ", lambda: "λ", Lambda: "Λ", mu: "μ", nu: "ν",
-        xi: "ξ", Xi: "Ξ", pi: "π", Pi: "Π", rho: "ρ", sigma: "σ", Sigma: "Σ",
-        tau: "τ", upsilon: "υ", phi: "φ", Phi: "Φ", varphi: "ϕ", chi: "χ",
+        alpha: "α", beta: "β", gamma: "γ", Gamma: "Γ",
+        delta: "δ", Delta: "Δ", epsilon: "ε", varepsilon: "ϵ",
+        zeta: "ζ", eta: "η", theta: "θ", Theta: "Θ",
+        iota: "ι", kappa: "κ", lambda: "λ", Lambda: "Λ",
+        mu: "μ", nu: "ν", xi: "ξ", Xi: "Ξ",
+        pi: "π", Pi: "Π", rho: "ρ", sigma: "σ",
+        Sigma: "Σ", tau: "τ", upsilon: "υ",
+        phi: "φ", Phi: "Φ", varphi: "ϕ", chi: "χ",
         psi: "ψ", Psi: "Ψ", omega: "ω", Omega: "Ω"
     };
+
     const symbols = {
-        times: "×", cdot: "·", pm: "±", mp: "∓", le: "≤", leq: "≤", ge: "≥",
-        geq: "≥", ne: "≠", neq: "≠", approx: "≈", propto: "∝", infty: "∞",
-        to: "→", rightarrow: "→", leftarrow: "←", leftrightarrow: "↔", partial: "∂",
-        nabla: "∇", sum: "∑", int: "∫", degree: "°", circ: "°", therefore: "∴",
-        micro: "µ", ang: "Å"
+        times: "×", cdot: "·", pm: "±", mp: "∓",
+        le: "≤", leq: "≤", ge: "≥", geq: "≥",
+        ne: "≠", neq: "≠", approx: "≈", propto: "∝",
+        infty: "∞", to: "→", rightarrow: "→",
+        leftarrow: "←", leftrightarrow: "↔",
+        partial: "∂", nabla: "∇", sum: "∑",
+        int: "∫", degree: "°", circ: "°",
+        therefore: "∴", micro: "µ", ang: "Å",
+        cdots: "⋯", ldots: "…", perp: "⊥",
+        parallel: "∥"
     };
+
     const superscripts = {
-        "0":"⁰", "1":"¹", "2":"²", "3":"³", "4":"⁴", "5":"⁵", "6":"⁶",
-        "7":"⁷", "8":"⁸", "9":"⁹", "+":"⁺", "-":"⁻", "−":"⁻", "=":"⁼",
-        "(":"⁽", ")":"⁾", "n":"ⁿ", "i":"ⁱ"
+        "0":"⁰", "1":"¹", "2":"²", "3":"³",
+        "4":"⁴", "5":"⁵", "6":"⁶", "7":"⁷",
+        "8":"⁸", "9":"⁹", "+":"⁺", "-":"⁻",
+        "−":"⁻", "=":"⁼", "(":"⁽", ")":"⁾",
+        "n":"ⁿ", "i":"ⁱ"
     };
+
     const subscripts = {
-        "0":"₀", "1":"₁", "2":"₂", "3":"₃", "4":"₄", "5":"₅", "6":"₆",
-        "7":"₇", "8":"₈", "9":"₉", "+":"₊", "-":"₋", "=":"₌", "(":"₍",
-        ")":"₎", "a":"ₐ", "e":"ₑ", "h":"ₕ", "i":"ᵢ", "j":"ⱼ", "k":"ₖ",
-        "l":"ₗ", "m":"ₘ", "n":"ₙ", "o":"ₒ", "p":"ₚ", "r":"ᵣ", "s":"ₛ",
-        "t":"ₜ", "u":"ᵤ", "v":"ᵥ", "x":"ₓ"
+        "0":"₀", "1":"₁", "2":"₂", "3":"₃",
+        "4":"₄", "5":"₅", "6":"₆", "7":"₇",
+        "8":"₈", "9":"₉", "+":"₊", "-":"₋",
+        "−":"₋", "=":"₌", "(":"₍", ")":"₎",
+        "a":"ₐ", "e":"ₑ", "h":"ₕ", "i":"ᵢ",
+        "j":"ⱼ", "k":"ₖ", "l":"ₗ", "m":"ₘ",
+        "n":"ₙ", "o":"ₒ", "p":"ₚ", "r":"ᵣ",
+        "s":"ₛ", "t":"ₜ", "u":"ᵤ", "v":"ᵥ",
+        "x":"ₓ"
     };
 
-    const scriptText = (value, table, marker) => {
+    const escapeScriptText = (value) =>
+        String(value).replace(/[&<>"']/g, ch => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        }[ch]));
+
+    // Use Unicode when a proper subscript/superscript glyph exists.
+    // Otherwise use semantic HTML so letters such as uppercase Z render correctly.
+    const scriptText = (value, glyphs, tag) => {
         const chars = Array.from(value);
-        if (chars.every(ch => Object.prototype.hasOwnProperty.call(table, ch))) {
-            return chars.map(ch => table[ch]).join("");
+
+        if (
+            chars.length &&
+            chars.every(ch => Object.prototype.hasOwnProperty.call(glyphs, ch))
+        ) {
+            return chars.map(ch => glyphs[ch]).join("");
         }
-        // Keep unsupported script text explicit instead of silently deleting it.
-        return `${marker}(${value})`;
+
+        return `<${tag}>${escapeScriptText(value)}</${tag}>`;
     };
 
-    const normalizeFragment = (value) => value
-        .replace(/\\text\{([^{}]*)\}/g, "$1")
-        .replace(/\\([A-Za-z]+)\b/g, (match, name) => greek[name] || symbols[name] || match)
-        .replace(/([A-Za-z0-9Α-Ωα-ω])_\{([^{}]+)\}/g,
-            (_, base, sub) => base + scriptText(sub, subscripts, "_"))
-        .replace(/([A-Za-z0-9Α-Ωα-ω])_([A-Za-z0-9+-])/g,
-            (_, base, sub) => base + scriptText(sub, subscripts, "_"))
-        .replace(/([A-Za-z0-9Α-Ωα-ω])\^\{([^{}]+)\}/g,
-            (_, base, sup) => base + scriptText(sup, superscripts, "^"))
-        .replace(/([A-Za-z0-9Α-Ωα-ω])\^([+-]?\d+)/g,
-            (_, base, sup) => base + scriptText(sup, superscripts, "^"))
-        .replace(/([A-Za-z0-9Α-Ωα-ω])\^([A-Za-z])/g,
-            (_, base, sup) => base + scriptText(sup, superscripts, "^"))
-        .replace(/\\([,;!])/g, "");
+    const replaceLatexSymbols = (value) =>
+        value.replace(/\\([A-Za-z]+)\b/g,
+            (match, name) => greek[name] || symbols[name] || match
+        );
+
+    const normalizeFragment = (value) => {
+        let result = String(value).replace(
+            /\\text\{([^{}]*)\}/g,
+            "$1"
+        );
+
+        result = replaceLatexSymbols(result);
+
+        // Braced scripts: V_{Z}, V_{CE}, x_{1}, x^{n+1}
+        result = result.replace(
+            /([A-Za-z0-9Α-Ωα-ω])_\{([^{}]+)\}/g,
+            (_, base, sub) => base + scriptText(sub, subscripts, "sub")
+        );
+
+        result = result.replace(
+            /([A-Za-z0-9Α-Ωα-ω])\^\{([^{}]+)\}/g,
+            (_, base, sup) => base + scriptText(sup, superscripts, "sup")
+        );
+
+        // Unbraced scripts: V_Z, I_D, x_1, r^2, E^T
+        result = result.replace(
+            /([A-ZΑ-Ω])_([A-Za-zΑ-Ωα-ω0-9]+)/g,
+            (_, base, sub) => base + scriptText(sub, subscripts, "sub")
+        );
+
+        result = result.replace(
+            /([a-zα-ω])_([0-9]+)/g,
+            (_, base, sub) => base + scriptText(sub, subscripts, "sub")
+        );
+
+        result = result.replace(
+            /([A-Za-zΑ-Ωα-ω0-9])\^([+-]?[A-Za-z0-9]+)/g,
+            (_, base, sup) => base + scriptText(sup, superscripts, "sup")
+        );
+
+        return result.replace(/\\([,;!])/g, "");
+    };
 
     let result = String(text);
-    // Normalize delimited math first, including longer display-math blocks.
-    result = result.replace(/\$\$([\s\S]+?)\$\$/g, (_, inner) => normalizeFragment(inner));
-    result = result.replace(/\$([^$\n]+?)\$/g, (_, inner) => normalizeFragment(inner));
-    // Also accept common un-delimited scientific notation without changing ordinary hyphens.
-    result = result.replace(/\b(10)\^\{([+-]?\d+)\}/g,
-        (_, base, exp) => base + scriptText(exp, superscripts, "^"));
-    result = result.replace(/\b(10)\^([+-]?\d+)\b/g,
-        (_, base, exp) => base + scriptText(exp, superscripts, "^"));
-    // Normalize simple un-delimited variable scripts too, without altering filenames with underscores.
-    result = result.replace(/\b([A-Za-zΑ-Ωα-ω])_\{([^{}]+)\}/g,
-        (_, base, sub) => base + scriptText(sub, subscripts, "_"));
-    result = result.replace(/\b([A-Za-zΑ-Ωα-ω])_([0-9]+)/g,
-        (_, base, sub) => base + scriptText(sub, subscripts, "_"));
-    result = result.replace(/\b([A-Za-zΑ-Ωα-ω])\^\{([^{}]+)\}/g,
-        (_, base, sup) => base + scriptText(sup, superscripts, "^"));
-    result = result.replace(/\b([A-Za-zΑ-Ωα-ω])\^([+-]?\d+)/g,
-        (_, base, sup) => base + scriptText(sup, superscripts, "^"));
-    // In scientific-unit ranges, PDF extraction sometimes flattens 10⁻² into 10-2.
-    // Normalize this shorthand only when it is immediately followed by a unit or range marker.
-    result = result.replace(/\b10-(\d+)(?=\s*(?:to\b|s\b|m\b|cm\b|mm\b|µm\b|μm\b|nm\b|eV\b|Hz\b))/gi,
-        (_, exp) => "10" + scriptText("-" + exp, superscripts, "^"));
-    // Replace common Greek/symbol commands even if the model omitted math delimiters.
-    result = result.replace(/\\([A-Za-z]+)\b/g,
-        (match, name) => greek[name] || symbols[name] || match);
+
+    // Normalize display and inline math first.
+    result = result.replace(
+        /\$\$([\s\S]+?)\$\$/g,
+        (_, inner) => normalizeFragment(inner)
+    );
+
+    result = result.replace(
+        /\$([^$\n]+?)\$/g,
+        (_, inner) => normalizeFragment(inner)
+    );
+
+    // Common scientific notation without math delimiters.
+    result = result.replace(
+        /\b10\^\{([+-]?\d+)\}/g,
+        (_, exp) => "10" + scriptText(exp, superscripts, "sup")
+    );
+
+    result = result.replace(
+        /\b10\^([+-]?\d+)\b/g,
+        (_, exp) => "10" + scriptText(exp, superscripts, "sup")
+    );
+
+    // Braced variable scripts outside delimiters.
+    result = result.replace(
+        /\b([A-Za-zΑ-Ωα-ω])_\{([^{}]+)\}/g,
+        (_, base, sub) => base + scriptText(sub, subscripts, "sub")
+    );
+
+    result = result.replace(
+        /\b([A-Za-zΑ-Ωα-ω])\^\{([^{}]+)\}/g,
+        (_, base, sup) => base + scriptText(sup, superscripts, "sup")
+    );
+
+    // Unbraced uppercase electrical notation (V_Z, I_D, V_CE).
+    // Requiring an uppercase base avoids changing ordinary filenames.
+    result = result.replace(
+        /\b([A-ZΑ-Ω])_([A-ZΑ-Ω][A-Za-zΑ-Ωα-ω0-9]*)\b/g,
+        (_, base, sub) => base + scriptText(sub, subscripts, "sub")
+    );
+
+    // Unbraced uppercase variable with numeric subscript.
+    result = result.replace(
+        /([A-ZΑ-Ω])_([0-9]+)(?=[A-ZΑ-Ω]|[^A-Za-z0-9]|$)/g,
+        (_, base, sub) => base + scriptText(sub, subscripts, "sub")
+    );
+
+    // Unbraced lowercase variable with numeric subscript.
+    result = result.replace(
+        /\b([a-zα-ω])_([0-9]+)\b/g,
+        (_, base, sub) => base + scriptText(sub, subscripts, "sub")
+    );
+
+    // Unbraced exponents.
+    result = result.replace(
+        /\b([A-Za-zΑ-Ωα-ω])\^([+-]?[A-Za-z0-9]+)\b/g,
+        (_, base, sup) => base + scriptText(sup, superscripts, "sup")
+    );
+
+    // PDF extraction sometimes flattens 10⁻² into 10-2.
+    // Only repair this pattern when followed by a scientific unit or range word.
+    result = result.replace(
+        /\b10-(\d+)(?=\s*(?:to\b|s\b|m\b|cm\b|mm\b|µm\b|μm\b|nm\b|eV\b|Hz\b))/gi,
+        (_, exp) => "10" + scriptText("-" + exp, superscripts, "sup")
+    );
+
+    // Convert Greek and symbol commands outside math delimiters too.
+    result = replaceLatexSymbols(result);
+
     return result;
 }
 
 function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, c =>
-        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        }[c])
+    );
 }
 
 function renderMarkdown(text) {
     let html = marked.parse(cleanMath(text));
+
     html = styleAnswerLabels(html);
     html = styleCitations(html);
     html = styleSourceLines(html);
-    // model output is sanitized before it goes into the page
-    return window.DOMPurify ? DOMPurify.sanitize(html) : escapeHtml(text);
+
+    // Model output is sanitized before it goes into the page.
+    return window.DOMPurify
+        ? DOMPurify.sanitize(html)
+        : escapeHtml(text);
+}
+
+/* ---------- Table wrapper ---------- */
+function wrapTables(container) {
+    for (const table of container.querySelectorAll("table")) {
+        if (table.parentElement?.classList.contains("table-scroll")) {
+            continue;
+        }
+
+        const wrapper = document.createElement("div");
+        wrapper.className = "table-scroll";
+
+        table.parentNode.insertBefore(wrapper, table);
+        wrapper.appendChild(table);
+    }
 }
 
 async function renderMermaid(container) {
     const blocks = container.querySelectorAll("pre code.language-mermaid");
+
     for (const block of blocks) {
         const pre = block.parentElement;
         const div = document.createElement("div");
+
         div.className = "mermaid";
         div.textContent = block.textContent;
+
         pre.replaceWith(div);
     }
+
     if (blocks.length) {
-        try { await mermaid.run({ nodes: container.querySelectorAll(".mermaid") }); }
-        catch (e) { /* a bad diagram just stays as plain text */ }
+        try {
+            await mermaid.run({
+                nodes: container.querySelectorAll(".mermaid")
+            });
+        } catch (e) {
+            // A bad diagram stays as plain text.
+        }
     }
 }
 
@@ -729,20 +1351,26 @@ function scrollToBottom() {
 function renderSidebar() {
     const list = $("chatList");
     list.innerHTML = "";
+
     for (const c of chats) {
         const li = document.createElement("li");
-        li.className = "chat-item" + (c.id === activeId ? " active" : "");
+
+        li.className = "chat-item" +
+            (c.id === activeId ? " active" : "");
 
         const open = document.createElement("button");
         open.type = "button";
         open.className = "chat-open";
         open.title = c.title;
+
         const name = document.createElement("span");
         name.className = "chat-name";
         name.textContent = c.title;
+
         const date = document.createElement("span");
         date.className = "chat-date";
         date.textContent = formatDate(c.updated);
+
         open.append(name, date);
         open.addEventListener("click", () => openChat(c.id));
 
@@ -751,8 +1379,16 @@ function renderSidebar() {
         del.className = "chat-del";
         del.textContent = "✕";
         del.title = "Delete chat";
-        del.setAttribute("aria-label", `Delete chat: ${c.title}`);
-        del.addEventListener("click", (e) => { e.stopPropagation(); deleteChat(c.id); });
+
+        del.setAttribute(
+            "aria-label",
+            `Delete chat: ${c.title}`
+        );
+
+        del.addEventListener("click", (e) => {
+            e.stopPropagation();
+            deleteChat(c.id);
+        });
 
         li.append(open, del);
         list.appendChild(li);
@@ -768,9 +1404,18 @@ function openChat(id) {
 
 function deleteChat(id) {
     const chat = chats.find(c => c.id === id);
-    if (!chat || !confirm(`Delete this chat?\n\n${chat.title}`)) return;
+
+    if (!chat || !confirm(`Delete this chat?\n\n${chat.title}`)) {
+        return;
+    }
+
     chats = chats.filter(c => c.id !== id);
-    if (activeId === id) { activeId = null; lsSet(LS_ACTIVE, null); }
+
+    if (activeId === id) {
+        activeId = null;
+        lsSet(LS_ACTIVE, null);
+    }
+
     saveChats();
     renderAll();
 }
@@ -787,6 +1432,7 @@ function openSidebar() {
     $("sidebar").classList.add("open");
     $("backdrop").classList.add("show");
 }
+
 function closeSidebar() {
     $("sidebar").classList.remove("open");
     $("backdrop").classList.remove("show");
@@ -795,10 +1441,15 @@ function closeSidebar() {
 $("newChatBtn").addEventListener("click", startNewChat);
 $("menuBtn").addEventListener("click", openSidebar);
 $("backdrop").addEventListener("click", closeSidebar);
+
 $("clearAllChats").addEventListener("click", () => {
-    if (!chats.length || !confirm("Delete ALL chats? This cannot be undone.")) return;
+    if (!chats.length || !confirm("Delete ALL chats? This cannot be undone.")) {
+        return;
+    }
+
     chats = [];
     activeId = null;
+
     lsSet(LS_ACTIVE, null);
     saveChats();
     renderAll();
@@ -807,137 +1458,256 @@ $("clearAllChats").addEventListener("click", () => {
 /* ---------- Messages ---------- */
 function buildEmptyState() {
     const d = document.createElement("div");
+
     d.className = "empty";
-    d.innerHTML = `<h1>✨ Quasar ✨</h1>
-        <p class="text-secondary">A simple AI-powered interface for Engineering Physics.</p>
-        <div class="examples"></div>`;
+
+    d.innerHTML = `
+        <h1>✨ Quasar ✨</h1>
+        <p class="text-secondary">
+            A simple AI-powered interface for Engineering Physics.
+        </p>
+        <div class="examples"></div>
+    `;
+
     const examples = [
         "Compare pn junction and zener diode in a table with 3 columns",
         "Give me 6 questions on lasers, 3 MCQ and 3 theory, apply and analyze level",
         "Explain superconductivity like I'm 5"
     ];
+
     const holder = d.querySelector(".examples");
+
     for (const text of examples) {
         const b = document.createElement("button");
+
         b.type = "button";
         b.className = "example-btn";
         b.textContent = text;
-        b.addEventListener("click", () => { $("prompt").value = text; autoGrow(); $("prompt").focus(); });
+
+        b.addEventListener("click", () => {
+            $("prompt").value = text;
+            autoGrow();
+            $("prompt").focus();
+        });
+
         holder.appendChild(b);
     }
+
     return d;
 }
 
 function buildMeta(m) {
     const info = m.meta || {};
+
     const meta = document.createElement("div");
     meta.className = "msg-meta";
 
     const row = document.createElement("div");
     row.className = "meta-row";
+
     if (info.label) {
         const badge = document.createElement("span");
+
         badge.className = "model-badge";
         badge.textContent = info.label;
+
         row.appendChild(badge);
     }
+
     const copy = document.createElement("button");
+
     copy.type = "button";
     copy.className = "copy-btn";
     copy.textContent = "Copy";
+
     copy.addEventListener("click", async () => {
-        try { await navigator.clipboard.writeText(m.text); copy.textContent = "Copied ✓"; }
-        catch (e) { copy.textContent = "Copy failed"; }
-        setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+        try {
+            const message = copy.closest(".bubble")?.querySelector(".md");
+            const readableText = message ? message.innerText : m.text;
+
+            await navigator.clipboard.writeText(readableText);
+            copy.textContent = "Copied ✓";
+        } catch (e) {
+            copy.textContent = "Copy failed";
+        }
+
+        setTimeout(() => {
+            copy.textContent = "Copy";
+        }, 1500);
     });
+
     row.appendChild(copy);
     meta.appendChild(row);
 
     if (info.plan) {
         const p = info.plan;
-        const what = p.intent === "generate_questions" ? "Question set" : `Answer (${p.style})`;
-        const topics = p.topics && p.topics.length ? p.topics.join(", ") : "your question";
+
+        const what = p.intent === "generate_questions"
+            ? "Question set"
+            : `Answer (${p.style})`;
+
+        const topics = p.topics && p.topics.length
+            ? p.topics.join(", ")
+            : "your question";
+
         const line = document.createElement("div");
         line.className = "meta-line";
-        line.textContent = `Understood as: ${what} on ${topics}` +
+
+        line.textContent =
+            `Understood as: ${what} on ${topics}` +
             (p.routed ? "" : " (AI planner unavailable, basic mode used)");
+
         meta.appendChild(line);
     }
+
     if (info.sources && info.sources.length) {
         const line = document.createElement("div");
+
         line.className = "meta-line";
         line.textContent = `Pages used: ${info.sources.join(", ")}`;
+
         meta.appendChild(line);
     }
+
     return meta;
 }
 
 function buildMessage(m) {
     const wrap = document.createElement("div");
     wrap.className = "msg " + m.role;
+
     const bubble = document.createElement("div");
     bubble.className = "bubble";
 
     if (m.role === "user") {
         bubble.textContent = m.text;
+
         if (m.files && m.files.length) {
             const tags = document.createElement("div");
             tags.className = "file-tags";
+
             for (const name of m.files) {
                 const t = document.createElement("span");
+
                 t.className = "file-tag";
                 t.textContent = "📎 " + name;
+
                 tags.appendChild(t);
             }
+
             bubble.appendChild(tags);
         }
+
     } else if (m.error) {
         bubble.classList.add("error-text");
         bubble.textContent = m.text;
+
     } else {
         const md = document.createElement("div");
+
         md.className = "md";
         md.innerHTML = renderMarkdown(m.text);
+
+        wrapTables(md);
+
         bubble.appendChild(md);
         bubble.appendChild(buildMeta(m));
     }
+
     wrap.appendChild(bubble);
+
     return wrap;
 }
 
 function buildThinking() {
     const wrap = document.createElement("div");
+
     wrap.className = "msg assistant";
-    wrap.innerHTML = `<div class="bubble text-secondary">Thinking<span class="dots"><span>.</span><span>.</span><span>.</span></span></div>`;
+
+    wrap.innerHTML = `
+        <div class="bubble text-secondary">
+            Thinking
+            <span class="dots">
+                <span>.</span><span>.</span><span>.</span>
+            </span>
+        </div>
+    `;
+
     return wrap;
 }
 
 function renderMessages() {
     const box = $("messages");
+
     box.innerHTML = "";
+
     const chat = getActive();
+
     if (!chat || !chat.messages.length) {
         box.appendChild(buildEmptyState());
         return;
     }
-    for (const m of chat.messages) box.appendChild(buildMessage(m));
+
+    for (const m of chat.messages) {
+        box.appendChild(buildMessage(m));
+    }
+
     scrollToBottom();
+
     (async () => {
-        for (const el of box.querySelectorAll(".md")) await renderMermaid(el);
+        for (const el of box.querySelectorAll(".md")) {
+            await renderMermaid(el);
+        }
+
         scrollToBottom();
     })();
 }
 
 function renderAll() {
     const chat = getActive();
+
     $("chatTitle").textContent = chat ? chat.title : "New chat";
+
     renderSidebar();
     renderMessages();
 }
 
 /* ---------- Settings ---------- */
 function setSelect(el, value) {
-    if (value !== undefined && [...el.options].some(o => o.value === value)) el.value = value;
+    if (
+        value !== undefined &&
+        [...el.options].some(o => o.value === value)
+    ) {
+        el.value = value;
+    }
+}
+
+const ALLOWED_THEMES = ["dark", "light"];
+const ALLOWED_ACCENTS = ["purple", "blue", "green", "yellow", "orange", "red", "pink"];
+
+function applyAppearance(theme = "dark", accent = "purple") {
+    const safeTheme = ALLOWED_THEMES.includes(theme) ? theme : "dark";
+    const safeAccent = ALLOWED_ACCENTS.includes(accent) ? accent : "purple";
+
+    document.body.dataset.theme = safeTheme;
+    document.body.dataset.accent = safeAccent;
+
+    if ($("themeSelect")) {
+        $("themeSelect").value = safeTheme;
+    }
+
+    document.querySelectorAll(".accent-swatch").forEach(button => {
+        const selected = button.dataset.accentOption === safeAccent;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-pressed", selected ? "true" : "false");
+    });
+
+    // Keep the background glow in sync with the selected accent colour.
+    const accentRgb = getComputedStyle(document.body)
+        .getPropertyValue("--accent-rgb").trim() || "115, 88, 232";
+
+    document.body.style.backgroundImage =
+        `radial-gradient(circle at 50% 50%, rgba(${accentRgb}, 0.18) 0%, var(--page-bg) 52%)`;
 }
 
 function saveSettings() {
@@ -946,91 +1716,185 @@ function saveSettings() {
         style: $("styleSelect").value,
         model: $("modelSelect").value,
         source: $("sourceSelect").value,
-        custom: $("customText").value
+        custom: $("customText").value,
+        theme: document.body.dataset.theme || "dark",
+        accent: document.body.dataset.accent || "purple"
     });
 }
 
 function loadSettings() {
     const s = lsGet(LS_SETTINGS, {}) || {};
+
     setSelect($("modeSelect"), s.mode);
     setSelect($("styleSelect"), s.style);
     setSelect($("modelSelect"), s.model);
-    if (typeof s.custom === "string") $("customText").value = s.custom;
+    applyAppearance(s.theme || "dark", s.accent || "purple");
+
+    if (typeof s.custom === "string") {
+        $("customText").value = s.custom;
+    }
 }
 
 function updateSettingsUI() {
     const isRag = $("modeSelect").value === "/ask-docs";
+
     $("modelBox").style.display = isRag ? "none" : "block";
     $("styleBox").style.display = isRag ? "block" : "none";
     $("sourceBox").style.display = isRag ? "block" : "none";
-    $("customBox").style.display = isRag && $("styleSelect").value === "custom" ? "block" : "none";
-    $("ragNote").style.display = isRag && selectedFiles.length ? "block" : "none";
 
-    const styleLabel = $("styleSelect").selectedOptions[0].textContent.split(" (")[0].trim();
-    $("settingsSummary").textContent = isRag ? `Course notes · ${styleLabel}` : "Plain Gemini";
+    $("customBox").style.display =
+        isRag && $("styleSelect").value === "custom"
+            ? "block"
+            : "none";
+
+    $("ragNote").style.display =
+        isRag && selectedFiles.length
+            ? "block"
+            : "none";
+
+    const styleLabel = $("styleSelect")
+        .selectedOptions[0]
+        .textContent.split(" (")[0].trim();
+
+    $("settingsSummary").textContent = isRag
+        ? `Course notes · ${styleLabel}`
+        : "Plain Gemini";
 }
 
 ["modeSelect", "styleSelect", "modelSelect", "sourceSelect"].forEach(id =>
-    $(id).addEventListener("change", () => { updateSettingsUI(); saveSettings(); }));
+    $(id).addEventListener("change", () => {
+        updateSettingsUI();
+        saveSettings();
+    })
+);
+
 $("customText").addEventListener("input", saveSettings);
+
+$("themeSelect").addEventListener("change", () => {
+    applyAppearance(
+        $("themeSelect").value,
+        document.body.dataset.accent || "purple"
+    );
+    saveSettings();
+});
+
+document.querySelectorAll(".accent-swatch").forEach(button => {
+    button.addEventListener("click", () => {
+        applyAppearance(
+            document.body.dataset.theme || "dark",
+            button.dataset.accentOption
+        );
+        saveSettings();
+    });
+});
+
 $("settingsBtn").addEventListener("click", () => {
     const p = $("settingsPanel");
-    p.style.display = p.style.display === "none" ? "block" : "none";
+
+    p.style.display =
+        p.style.display === "none"
+            ? "block"
+            : "none";
 });
 
 async function loadSources() {
     try {
         const res = await fetch("/sources");
         const data = await res.json();
+
         const sel = $("sourceSelect");
+
         for (const name of data.sources || []) {
             const opt = document.createElement("option");
+
             opt.value = name;
             opt.textContent = name;
+
             sel.appendChild(opt);
         }
+
         const saved = (lsGet(LS_SETTINGS, {}) || {}).source;
         setSelect(sel, saved);
-    } catch (e) { /* the filter just stays on "All course PDFs" */ }
+
+    } catch (e) {
+        // The filter stays on "All course PDFs".
+    }
 }
 
 /* ---------- Attachments ---------- */
-$("limitText").innerText = `up to ${MAX_FILES} files, ${MAX_FILE_BYTES / 1024 / 1024} MB each`;
+$("limitText").innerText =
+    `up to ${MAX_FILES} files, ${MAX_FILE_BYTES / 1024 / 1024} MB each`;
 
-$("addFilesBtn").addEventListener("click", () => $("fileInput").click());
+$("addFilesBtn").addEventListener("click", () => {
+    $("fileInput").click();
+});
+
 $("clearAllBtn").addEventListener("click", clearAllFiles);
+
 $("fileInput").addEventListener("change", (e) => {
     addFiles(e.target.files);
-    $("fileInput").value = ""; // lets the same file be picked again after removing it
+    $("fileInput").value = "";
 });
 
 const composer = $("composer");
+
 ["dragenter", "dragover"].forEach(ev =>
-    composer.addEventListener(ev, (e) => { e.preventDefault(); composer.classList.add("dragover"); }));
+    composer.addEventListener(ev, (e) => {
+        e.preventDefault();
+        composer.classList.add("dragover");
+    })
+);
+
 ["dragleave", "drop"].forEach(ev =>
-    composer.addEventListener(ev, (e) => { e.preventDefault(); composer.classList.remove("dragover"); }));
-composer.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
+    composer.addEventListener(ev, (e) => {
+        e.preventDefault();
+        composer.classList.remove("dragover");
+    })
+);
+
+composer.addEventListener("drop", (e) => {
+    addFiles(e.dataTransfer.files);
+});
 
 function formatSize(bytes) {
     if (bytes < 1024) return bytes + " B";
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " KB";
+
+    if (bytes < 1024 * 1024) {
+        return (bytes / 1024).toFixed(0) + " KB";
+    }
+
     return (bytes / 1024 / 1024).toFixed(1) + " MB";
 }
 
 function addFiles(fileList) {
     const problems = [];
+
     for (const file of fileList) {
         const ext = file.name.split(".").pop().toLowerCase();
+
         if (!ALLOWED_EXT.includes(ext)) {
             problems.push(`${file.name}: not allowed. Use PNG, JPG or PDF.`);
+
         } else if (file.size > MAX_FILE_BYTES) {
-            problems.push(`${file.name}: over ${MAX_FILE_BYTES / 1024 / 1024} MB (${formatSize(file.size)}).`);
-        } else if (selectedFiles.some(f => f.file.name === file.name && f.file.size === file.size && f.file.lastModified === file.lastModified)) {
+            problems.push(
+                `${file.name}: over ${MAX_FILE_BYTES / 1024 / 1024} MB (${formatSize(file.size)}).`
+            );
+
+        } else if (
+            selectedFiles.some(f =>
+                f.file.name === file.name &&
+                f.file.size === file.size &&
+                f.file.lastModified === file.lastModified
+            )
+        ) {
             problems.push(`${file.name}: already attached.`);
+
         } else if (selectedFiles.length >= MAX_FILES) {
             problems.push(`${file.name}: skipped, the limit is ${MAX_FILES} files.`);
+
         } else {
             const isImage = file.type.startsWith("image/");
+
             selectedFiles.push({
                 id: nextFileId++,
                 file,
@@ -1038,83 +1902,128 @@ function addFiles(fileList) {
             });
         }
     }
+
     $("fileMessages").innerText = problems.join("\n");
+
     renderFiles();
 }
 
 function removeFile(id) {
     const item = selectedFiles.find(f => f.id === id);
-    if (item && item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+
+    if (item && item.previewUrl) {
+        URL.revokeObjectURL(item.previewUrl);
+    }
+
     selectedFiles = selectedFiles.filter(f => f.id !== id);
+
     $("fileMessages").innerText = "";
+
     renderFiles();
 }
 
 function clearAllFiles() {
-    selectedFiles.forEach(f => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+    selectedFiles.forEach(f => {
+        if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+    });
+
     selectedFiles = [];
+
     $("fileMessages").innerText = "";
+
     renderFiles();
 }
 
 function renderFiles() {
     const list = $("fileList");
+
     list.innerHTML = "";
 
     selectedFiles.forEach((item, index) => {
         const li = document.createElement("li");
+
         li.className = "file-item";
 
         const num = document.createElement("span");
+
         num.className = "file-num";
         num.textContent = index + 1;
 
         let thumb;
+
         if (item.previewUrl) {
             thumb = document.createElement("img");
+
             thumb.className = "file-thumb";
             thumb.src = item.previewUrl;
             thumb.alt = "";
+
         } else {
             thumb = document.createElement("div");
+
             thumb.className = "file-thumb file-pdf";
             thumb.textContent = "PDF";
         }
 
         const info = document.createElement("div");
+
         info.className = "file-info";
+
         const name = document.createElement("span");
+
         name.className = "file-name";
         name.textContent = item.file.name;
         name.title = item.file.name;
+
         const meta = document.createElement("span");
+
         meta.className = "file-meta";
         meta.textContent = formatSize(item.file.size);
+
         info.append(name, meta);
 
         const btn = document.createElement("button");
+
         btn.type = "button";
         btn.className = "remove-btn";
         btn.textContent = "✕ Remove";
-        btn.setAttribute("aria-label", `Remove ${item.file.name}`);
-        btn.addEventListener("click", () => removeFile(item.id));
+
+        btn.setAttribute(
+            "aria-label",
+            `Remove ${item.file.name}`
+        );
+
+        btn.addEventListener("click", () => {
+            removeFile(item.id);
+        });
 
         li.append(num, thumb, info, btn);
+
         list.appendChild(li);
     });
 
-    $("fileHeader").style.display = selectedFiles.length ? "flex" : "none";
+    $("fileHeader").style.display =
+        selectedFiles.length ? "flex" : "none";
+
     $("fileCount").innerText =
         `${selectedFiles.length} file${selectedFiles.length === 1 ? "" : "s"} attached`;
-    $("clearAllBtn").style.display = selectedFiles.length > 1 ? "inline" : "none";
+
+    $("clearAllBtn").style.display =
+        selectedFiles.length > 1 ? "inline" : "none";
+
     updateSettingsUI();
 }
 
 function fileToBase64(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.split(",")[1]);
+
+        reader.onload = () => {
+            resolve(reader.result.split(",")[1]);
+        };
+
         reader.onerror = reject;
+
         reader.readAsDataURL(file);
     });
 }
@@ -1122,29 +2031,38 @@ function fileToBase64(file) {
 /* ---------- Composer ---------- */
 function autoGrow() {
     const t = $("prompt");
+
     t.style.height = "auto";
     t.style.height = Math.min(t.scrollHeight, 200) + "px";
 }
+
 $("prompt").addEventListener("input", autoGrow);
+
 $("prompt").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         send();
     }
 });
+
 $("sendBtn").addEventListener("click", send);
 
-// the last few messages, so the server can understand follow-up questions later
+// The last few messages help the server understand follow-up questions.
 function buildHistory(chat) {
     return chat.messages
         .filter(m => !m.error)
         .slice(-HISTORY_TURNS)
-        .map(m => ({ role: m.role, text: m.text.slice(0, 1500) }));
+        .map(m => ({
+            role: m.role,
+            text: m.text.slice(0, 1500)
+        }));
 }
 
 async function send() {
     if (busy) return;
+
     const text = $("prompt").value.trim();
+
     if (!text) return;
 
     const mode = $("modeSelect").value;
@@ -1154,72 +2072,128 @@ async function send() {
     const source = $("sourceSelect").value;
 
     let chat = getActive();
+
     if (!chat) {
         chat = {
-            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-            title: text.length > 40 ? text.slice(0, 40) + "…" : text,
+            id: Date.now().toString(36) +
+                Math.random().toString(36).slice(2, 6),
+
+            title: text.length > 40
+                ? text.slice(0, 40) + "…"
+                : text,
+
             created: Date.now(),
             updated: Date.now(),
             messages: []
         };
+
         chats.unshift(chat);
+
         activeId = chat.id;
+
         lsSet(LS_ACTIVE, activeId);
     }
 
     const history = buildHistory(chat);
     const filesToSend = selectedFiles.slice();
-    chat.messages.push({ role: "user", text, files: filesToSend.map(f => f.file.name) });
+
+    chat.messages.push({
+        role: "user",
+        text,
+        files: filesToSend.map(f => f.file.name)
+    });
+
     chat.updated = Date.now();
+
     saveChats();
     renderAll();
 
     $("prompt").value = "";
     autoGrow();
+
     busy = true;
+
     $("sendBtn").disabled = true;
 
     const thinking = buildThinking();
+
     $("messages").appendChild(thinking);
+
     scrollToBottom();
 
     let reply;
+
     try {
         const filesPayload = [];
+
         for (const { file } of filesToSend) {
-            filesPayload.push({ fileData: await fileToBase64(file), fileMime: file.type });
+            filesPayload.push({
+                fileData: await fileToBase64(file),
+                fileMime: file.type
+            });
         }
+
         clearAllFiles();
 
         const response = await fetch(mode, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt: text, model, style, custom, source, history, files: filesPayload })
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                prompt: text,
+                model,
+                style,
+                custom,
+                source,
+                history,
+                files: filesPayload
+            })
         });
 
         const raw = await response.text();
+
         let data;
+
         try {
             data = JSON.parse(raw);
+
         } catch (e) {
-            throw new Error(`Server returned non-JSON (status ${response.status}): ${raw.slice(0, 120)}`);
+            throw new Error(
+                `Server returned non-JSON (status ${response.status}): ${raw.slice(0, 120)}`
+            );
         }
-        if (!response.ok) throw new Error(data.error || "Something went wrong.");
+
+        if (!response.ok) {
+            throw new Error(data.error || "Something went wrong.");
+        }
 
         reply = {
             role: "assistant",
+
             text: data.response || "(empty response)",
+
             meta: {
-                label: mode === "/ask-docs" ? "course notes (RAG)" : model,
+                label: mode === "/ask-docs"
+                    ? "course notes (RAG)"
+                    : model,
+
                 plan: data.plan || null,
+
                 sources: data.sources || []
             }
         };
+
     } catch (error) {
-        const overloaded = /503|UNAVAILABLE|high demand/i.test(error.message);
+        const overloaded =
+            /503|UNAVAILABLE|high demand/i.test(error.message);
+
         reply = {
             role: "assistant",
             error: true,
+
             text: overloaded
                 ? "This model is busy right now. Please try a different model in Settings, or try again in a minute."
                 : "Error: " + error.message
@@ -1227,15 +2201,28 @@ async function send() {
     }
 
     thinking.remove();
-    const target = chats.find(c => c.id === chat.id);   // the chat may have been deleted meanwhile
+
+    const target = chats.find(c => c.id === chat.id);
+
+    // The chat may have been deleted while the request was running.
     if (target) {
         target.messages.push(reply);
+
         target.updated = Date.now();
+
         saveChats();
-        if (activeId === target.id) renderAll(); else renderSidebar();
+
+        if (activeId === target.id) {
+            renderAll();
+        } else {
+            renderSidebar();
+        }
     }
+
     busy = false;
+
     $("sendBtn").disabled = false;
+
     $("prompt").focus();
 }
 
@@ -1243,13 +2230,16 @@ async function send() {
 document.addEventListener("mousemove", (e) => {
     const x = (e.clientX / window.innerWidth) * 100;
     const y = (e.clientY / window.innerHeight) * 100;
+    const accentRgb = getComputedStyle(document.body)
+        .getPropertyValue("--accent-rgb").trim() || "115, 88, 232";
+
     document.body.style.backgroundImage =
-        `radial-gradient(circle at ${x}% ${y}%, #1e1b4b 0%, #111318 50%)`;
+        `radial-gradient(circle at ${x}% ${y}%, rgba(${accentRgb}, 0.18) 0%, var(--page-bg) 52%)`;
 });
 
 /* ---------- Start ---------- */
 loadSettings();
-renderFiles();      // also refreshes the settings panel
+renderFiles();
 renderAll();
 loadSources();
 </script>

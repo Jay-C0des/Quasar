@@ -26,12 +26,14 @@ ALLOWED_MODELS = [
     "gemini-3.8-flash",
 ]
 
-DISPLAY_INSTRUCTIONS = """For scientific and mathematical answers:
+DISPLAY_INSTRUCTIONS = """For scientific, mathematical, and tabular answers:
 - Use real Unicode Greek letters and mathematical symbols wherever available, such as Φ, φ, λ, μ, α, β, θ, π, Ω, Δ and ×.
-- Use Unicode superscripts and subscripts wherever available, such as 10⁻² s, 10⁻³ s, x₁, H₂O and r². Do not flatten exponents into forms such as 10-2.
+- Use Unicode superscripts and subscripts wherever available, such as 10⁻² s, 10⁻³ s, x₁, H₂O and r². For subscripts that do not have a suitable Unicode character, use brace notation such as V_{Z} or V_{CE}; do not omit the index.
 - If a symbol cannot be represented reliably, spell its name in plain text (for example, phi).
 - Preserve all numerical values, signs, units and scientific meaning. Do not guess when the source notation is ambiguous.
-- Use Markdown bold for short field labels where appropriate, such as **Correct Answer:**, **Explanation:**, **Formula:** and **Final Answer:**."""
+- Use Markdown bold for short field labels where appropriate, such as **Correct Answer:**, **Explanation:**, **Formula:** and **Final Answer:**.
+- In Markdown tables, use concise headings and complete words. Never insert manual line breaks or hyphens inside words to make a cell fit.
+- Keep table content concise but complete. Let the webpage wrap text at spaces or scroll horizontally; do not try to force columns to fit by splitting words."""
 
 HISTORY_MAX_ITEMS = 6      # how many recent messages of a chat the server will use
 HISTORY_MAX_CHARS = 1500   # per message

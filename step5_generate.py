@@ -197,11 +197,16 @@ OUTPUT FORMATTING:
 - Use Markdown bold for field labels, including **Correct Answer:**, **Explanation:**, **Given:**, **Formula:**, **Calculation:**, **Final Answer:**, **Conclusion:** and **Source:**.
 - Keep each field on its own line or bullet. Keep source references separate from explanations.
 - Put source references on their own final line in the form **Source:** filename.pdf, p. N.
+- For comparison answers, use a clean Markdown table with concise column headings and complete words.
+- Never insert manual line breaks, spaces, or hyphens inside a word to force it to fit a table cell.
+- Keep table cell text concise but informative. Let the webpage wrap at spaces or scroll the table horizontally.
+- Do not put a whole table inside a code block.
 
 MATHEMATICAL NOTATION:
 - Preserve the exact values, signs, units, indices and exponents supported by the course context.
 - Use actual Unicode Greek letters and mathematical symbols wherever available: Φ, φ, λ, μ, α, β, θ, π, Ω, Δ, ×, ±, ≤, ≥, ≈, etc.
 - Use proper Unicode subscripts and superscripts wherever available: 10⁻² s, 10⁻³ s, x₁, H₂O, r². Never flatten an exponent into a hyphenated number such as 10-2, or leave a simple exponent as x^2 when a Unicode form exists.
+- For letter subscripts without a suitable Unicode character, use brace notation such as V_{{Z}}, V_{{CE}} or I_{{D}}. Do not omit the index or replace it with an ordinary baseline character.
 - Do not output LaTeX commands or dollar-delimited math. If a symbol cannot be represented reliably, spell its name in plain text (for example, phi) rather than outputting broken markup.
 - Do not guess or alter a scientific value merely to improve its appearance. If the source notation is genuinely ambiguous, preserve it and state the ambiguity.
 {HISTORY_RULE}
@@ -261,6 +266,7 @@ MATHEMATICAL NOTATION:
 - Preserve the exact values, signs, units, indices and exponents supported by the course context.
 - Use actual Unicode Greek letters and mathematical symbols wherever available: Φ, φ, λ, μ, α, β, θ, π, Ω, Δ, ×, ±, ≤, ≥, ≈, etc.
 - Use proper Unicode subscripts and superscripts wherever available: 10⁻² s, 10⁻³ s, x₁, H₂O, r². Never flatten an exponent into a hyphenated number such as 10-2.
+- For letter subscripts without a suitable Unicode character, use brace notation such as V_{{Z}}, V_{{CE}} or I_{{D}}. Do not omit the index or replace it with an ordinary baseline character.
 - Do not output LaTeX commands or dollar-delimited math. If a symbol cannot be represented reliably, spell its name in plain text (for example, phi) rather than outputting broken markup.
 - Do not guess or alter a scientific value merely to improve its appearance. If the source notation is genuinely ambiguous, preserve it and state the ambiguity.
 {HISTORY_RULE}
@@ -290,6 +296,7 @@ Rules:
   - **Source:** filename.pdf, p. N.
 - Bold every field label. Keep the Source field on its own separate bullet; do not combine it with the explanation.
 - The website will style Source lines in subtle grey italics, so keep the source text plain and accurate.
+- If a comparison requires a table, use a Markdown table with concise headings and complete words. Never split words manually or insert hyphens/line breaks inside words to fit a cell.
 {notes}
 
 {guide}
