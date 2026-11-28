@@ -1,6 +1,7 @@
 import os
 import time
 import base64
+import traceback
 from collections import defaultdict
 
 from dotenv import load_dotenv
@@ -89,11 +90,81 @@ def clean_history(raw):
     return cleaned
 
 
+def _safe_error_payload(error):
+    """Convert provider/server errors into user-friendly messages without raw codes."""
+    stage = getattr(error, "stage", None)
+    original = getattr(error, "original", error)
+    detail = str(original).lower()
+
+    raw_code = getattr(original, "code", None) or getattr(original, "status_code", None)
+    try:
+        code = int(raw_code) if raw_code is not None else None
+    except (TypeError, ValueError):
+        code = None
+
+    is_timeout = (
+        code == 504
+        or "504" in detail
+        or "deadline_exceeded" in detail
+        or "deadline exceeded" in detail
+        or "timed out" in detail
+        or "timeout" in detail
+    )
+    is_busy = (
+        code in (429, 503)
+        or "503" in detail
+        or "429" in detail
+        or "unavailable" in detail
+        or "resource_exhausted" in detail
+        or "too many requests" in detail
+    )
+
+    if stage == "retrieval":
+        if is_timeout:
+            return 504, {
+                "error_type": "retrieval_timeout",
+                "retryable": True,
+                "error": "Quasar could not finish searching the course notes in time. Try Course Notes again shortly. Changing the Gemini answer model may not fix a document-search delay. For an immediate general explanation, switch to Plain Gemini; it will not use your PDFs."
+            }
+        return 503, {
+            "error_type": "retrieval_unavailable",
+            "retryable": True,
+            "error": "Quasar could not access the course search service. Please retry Course Notes shortly, or switch to Plain Gemini for a general explanation that is not based on your PDFs."
+        }
+
+    if is_timeout:
+        return 504, {
+            "error_type": "generation_timeout",
+            "retryable": True,
+            "error": "The selected AI model took too long to respond. Open Settings, choose a different model, and press Send to retry. You can also switch to Plain Gemini for a general answer; that mode will not use your course PDFs."
+        }
+
+    if is_busy:
+        return 503 if code != 429 else 429, {
+            "error_type": "model_busy",
+            "retryable": True,
+            "error": "This AI service is temporarily busy. Open Settings, choose a different model, and press Send to retry. You can also switch to Plain Gemini for a general answer; that mode will not use your course PDFs."
+        }
+
+    return 500, {
+        "error_type": "request_failed",
+        "retryable": True,
+        "error": "Quasar could not complete this request. Please try again, choose a different model in Settings, or switch to Plain Gemini for a general answer."
+    }
+
+
 @app.errorhandler(Exception)
 def handle_error(e):
     if isinstance(e, HTTPException):
-        return e
-    return jsonify({"error": str(e)}), 500
+        return jsonify({
+            "error_type": "http_error",
+            "retryable": e.code in (429, 500, 502, 503, 504),
+            "error": "Quasar could not complete this request. Please retry or try another answer mode."
+        }), e.code
+
+    traceback.print_exc()
+    status, payload = _safe_error_payload(e)
+    return jsonify(payload), status
 
 
 @app.route("/")
@@ -156,8 +227,8 @@ def ask_gemini():
         config=types.GenerateContentConfig(
             system_instruction=DISPLAY_INSTRUCTIONS,
             http_options=types.HttpOptions(
-                timeout=50000,
-                retry_options=types.HttpRetryOptions(attempts=1)
+                timeout=90000,
+                retry_options=types.HttpRetryOptions(attempts=2)
             ),
         ),
     )
@@ -181,6 +252,10 @@ def ask_docs():
 
     style = data.get("style", "auto")
     custom = data.get("custom", "")
+    model = str(data.get("model", "gemini-3.5-flash-lite")).strip()
+
+    if model not in ALLOWED_MODELS:
+        return jsonify({"error_type": "invalid_model", "error": "Please select a valid AI model in Settings."}), 400
 
     source = data.get("source") or None
 
@@ -200,7 +275,8 @@ def ask_docs():
         plan,
         custom,
         source,
-        history
+        history,
+        model
     )
 
     pages = sorted({
@@ -215,6 +291,7 @@ def ask_docs():
             k: plan[k]
             for k in ("intent", "topics", "style", "routed")
         },
+        "model": model,
     })
 
 

@@ -206,6 +206,7 @@
         }
 
         .error-text { color: #ff6b6b; }
+        .warning-text { color: #ffb454; }
         .file-tags { margin-top: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.35rem; }
         .file-tag {
             font-size: 0.75rem;
@@ -1544,7 +1545,9 @@ function buildMeta(m) {
 
         const what = p.intent === "generate_questions"
             ? "Question set"
-            : `Answer (${p.style})`;
+            : p.intent === "summarize_all_documents"
+                ? "Overview of all indexed PDFs"
+                : `Answer (${p.style})`;
 
         const topics = p.topics && p.topics.length
             ? p.topics.join(", ")
@@ -1599,7 +1602,7 @@ function buildMessage(m) {
         }
 
     } else if (m.error) {
-        bubble.classList.add("error-text");
+        bubble.classList.add(m.warning ? "warning-text" : "error-text");
         bubble.textContent = m.text;
 
     } else {
@@ -1738,7 +1741,8 @@ function loadSettings() {
 function updateSettingsUI() {
     const isRag = $("modeSelect").value === "/ask-docs";
 
-    $("modelBox").style.display = isRag ? "none" : "block";
+    // The selected Gemini model must remain available in both Plain and RAG modes.
+    $("modelBox").style.display = "block";
     $("styleBox").style.display = isRag ? "block" : "none";
     $("sourceBox").style.display = isRag ? "block" : "none";
 
@@ -2047,6 +2051,60 @@ $("prompt").addEventListener("keydown", (e) => {
 
 $("sendBtn").addEventListener("click", send);
 
+// Turn provider, proxy and network failures into a useful recovery message.
+// Raw provider codes are deliberately never shown to students.
+function friendlyRequestFailure(error) {
+    const status = Number(error?.status || 0);
+    const type = String(error?.errorType || "").toLowerCase();
+    const detail = String(error?.message || "").toLowerCase();
+
+    if (type === "retrieval_unavailable") {
+        return {
+            warning: true,
+            text: "Quasar could not access the course search service. Retry Course Notes shortly. You can switch to Plain Gemini for a general explanation, but it will not use your PDFs."
+        };
+    }
+
+    if (status === 503 || type === "model_busy" || /unavailable|resource_exhausted|high demand/.test(detail)) {
+        return {
+            warning: true,
+            text: "This AI model is temporarily busy. Open Settings, choose a different model, and press Send to retry. You can also switch to Plain Gemini for a general answer; it will not use your course PDFs."
+        };
+    }
+
+    if (status === 504 || type.includes("timeout") || /deadline_exceeded|deadline exceeded|timed out|timeout/.test(detail)) {
+        if (type === "retrieval_timeout") {
+            return {
+                warning: true,
+                text: "Quasar could not finish searching the course notes in time. Try Course Notes again shortly. Changing the Gemini answer model may not fix a document-search delay. For an immediate general explanation, switch to Plain Gemini; it will not use your PDFs."
+            };
+        }
+        return {
+            warning: true,
+            text: "The selected AI model took too long to respond. Open Settings, choose a different model, and press Send to retry. You can also switch to Plain Gemini for a general answer; that mode will not use your course PDFs."
+        };
+    }
+
+    if (status === 429 || type === "rate_limit") {
+        return {
+            warning: true,
+            text: "Quasar is receiving requests too quickly. Wait briefly and press Send again, or choose another model in Settings."
+        };
+    }
+
+    if (/failed to fetch|networkerror|network request failed/.test(detail)) {
+        return {
+            warning: true,
+            text: "Quasar could not reach its server. Check your internet connection and try again. Your question and attachments have been kept."
+        };
+    }
+
+    return {
+        warning: false,
+        text: "Quasar could not complete this request. Please try again, choose a different model in Settings, or switch to Plain Gemini for a general answer."
+    };
+}
+
 // The last few messages help the server understand follow-up questions.
 function buildHistory(chat) {
     return chat.messages
@@ -2114,6 +2172,8 @@ async function send() {
     busy = true;
 
     $("sendBtn").disabled = true;
+    $("addFilesBtn").disabled = true;
+    $("fileInput").disabled = true;
 
     const thinking = buildThinking();
 
@@ -2133,15 +2193,9 @@ async function send() {
             });
         }
 
-        clearAllFiles();
-
         const response = await fetch(mode, {
             method: "POST",
-
-            headers: {
-                "Content-Type": "application/json"
-            },
-
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 prompt: text,
                 model,
@@ -2154,52 +2208,51 @@ async function send() {
         });
 
         const raw = await response.text();
-
-        let data;
+        let data = {};
 
         try {
-            data = JSON.parse(raw);
-
-        } catch (e) {
-            throw new Error(
-                `Server returned non-JSON (status ${response.status}): ${raw.slice(0, 120)}`
-            );
+            data = raw ? JSON.parse(raw) : {};
+        } catch (parseError) {
+            const nonJsonError = new Error("The server returned an unreadable response.");
+            nonJsonError.status = response.status;
+            throw nonJsonError;
         }
 
         if (!response.ok) {
-            throw new Error(data.error || "Something went wrong.");
+            const requestError = new Error(data.error || "The request could not be completed.");
+            requestError.status = response.status;
+            requestError.errorType = data.error_type || "";
+            throw requestError;
         }
 
         reply = {
             role: "assistant",
-
             text: data.response || "(empty response)",
-
             meta: {
-                label: mode === "/ask-docs"
-                    ? "course notes (RAG)"
-                    : model,
-
+                label: mode === "/ask-docs" ? `course notes · ${model}` : model,
                 plan: data.plan || null,
-
                 sources: data.sources || []
             }
         };
 
-    } catch (error) {
-        const overloaded =
-            /503|UNAVAILABLE|high demand/i.test(error.message);
+        // Clear only after a successful response. On failure, keep attachments for retry.
+        if (filesToSend.length) clearAllFiles();
 
+    } catch (error) {
+        const friendly = friendlyRequestFailure(error);
         reply = {
             role: "assistant",
             error: true,
-
-            text: overloaded
-                ? "This model is busy right now. Please try a different model in Settings, or try again in a minute."
-                : "Error: " + error.message
+            warning: friendly.warning,
+            text: friendly.text
         };
-    }
 
+        // Restore the failed question unless the student has already typed a new one.
+        if (!$("prompt").value.trim()) {
+            $("prompt").value = text;
+            autoGrow();
+        }
+    }
     thinking.remove();
 
     const target = chats.find(c => c.id === chat.id);
@@ -2222,6 +2275,8 @@ async function send() {
     busy = false;
 
     $("sendBtn").disabled = false;
+    $("addFilesBtn").disabled = false;
+    $("fileInput").disabled = false;
 
     $("prompt").focus();
 }

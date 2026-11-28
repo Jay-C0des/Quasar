@@ -2,7 +2,7 @@ import os
 import time
 from dotenv import load_dotenv
 from google import genai
-from step4_retrieve import retrieve
+from step4_retrieve import retrieve, retrieve_all_documents
 from google.genai import types
 
 load_dotenv()
@@ -126,6 +126,14 @@ def _load_bloom_guide():
 
 
 BLOOM_REFERENCE = _load_bloom_guide()
+
+
+class PipelineStageError(RuntimeError):
+    """An error tagged with the Quasar pipeline stage that failed."""
+    def __init__(self, stage, original):
+        self.stage = stage
+        self.original = original
+        super().__init__(str(original))
 
 
 HISTORY_RULE = (
@@ -308,28 +316,83 @@ STUDENT'S ORIGINAL REQUEST: {question}
 QUESTIONS:"""
 
 
-def _generate(prompt, model, temperature, max_tokens, timeout=50000):
+def build_all_documents_summary_prompt(question, hits, style="standard", history=None):
+    """Build a grounded overview of the complete indexed PDF collection."""
+    grouped = {}
+    for hit in hits:
+        grouped.setdefault(hit["source"], []).append(hit)
+
+    sections = []
+    for source_name in sorted(grouped):
+        passages = grouped[source_name]
+        body = "\n\n".join(
+            f"[Source: {hit['source']}, page {hit['page']}]\n{hit['text']}"
+            for hit in passages
+        )
+        sections.append(f"DOCUMENT: {source_name}\n{body}")
+
+    context = "\n\n========== NEXT PDF ==========\n\n".join(sections)
+    style_instruction = STYLE_INSTRUCTIONS.get(style, STYLE_INSTRUCTIONS["standard"])
+    history_block = format_history(history)
+
+    return f"""You are Quasar, an Engineering Physics course assistant.
+The student explicitly requested a summary of ALL indexed PDFs.
+You have been given representative passages sampled across the pages of every indexed PDF.
+Use only the supplied passages. Do not invent topics, formulas, definitions, or contents that are not supported.
+
+REQUIRED STRUCTURE:
+1. Start with a short overview of the collection.
+2. Create a separate heading for EVERY document in the supplied context, using its exact filename.
+3. Under each document, list the main topics and explain the key ideas supported by its passages.
+4. Include important formulas or scientific terms only when they actually appear in the supplied passages. Preserve symbols, subscripts, superscripts, units and values.
+5. End with a compact cross-document topic map showing how the units relate, but only where the passages support a relationship.
+6. Cite each section with the relevant filename and page numbers. Never cite a document that is not in the supplied context.
+
+IMPORTANT SCOPE:
+- The passages are a representative sample, not necessarily every page of each PDF. Describe this as a topic overview based on the indexed material; do not claim to have exhaustively summarized unseen pages.
+- Do not refuse the entire request merely because a particular sampled passage is incomplete. Summarize what is supported and clearly identify any document for which the available text is insufficient.
+- If a document has very little readable text, say so under that document's heading rather than silently omitting it.
+- Do not carry forward a topic from previous conversation unless the newest request explicitly asks for it.
+
+STYLE: {style_instruction}
+
+OUTPUT FORMATTING:
+- Use concise headings and bullets.
+- Bold important labels.
+- Use complete words; never split a word to fit a table.
+- Use real Unicode symbols such as Φ, φ, λ, μ, α, β, θ, π, Ω and Δ where available.
+- Use Unicode superscripts/subscripts where available, and brace notation like V_{{Z}} only if needed.
+- Cite source pages inline or at the end of each document section.
+
+INDEXED DOCUMENT PASSAGES:
+{context}
+{history_block}
+STUDENT REQUEST: {question}
+
+COLLECTION SUMMARY:"""
+
+def _generate(prompt, model, temperature, max_tokens, timeout=90000):
     t1 = time.time()
 
-    response = client.models.generate_content(
-        model=model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=temperature,
-            max_output_tokens=max_tokens,
-            http_options=types.HttpOptions(
-                timeout=timeout,
-                retry_options=types.HttpRetryOptions(attempts=1),
+    try:
+        response = client.models.generate_content(
+            model=model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                temperature=temperature,
+                max_output_tokens=max_tokens,
+                http_options=types.HttpOptions(
+                    timeout=timeout,
+                    retry_options=types.HttpRetryOptions(attempts=2),
+                ),
             ),
-        ),
-    )
+        )
+    except Exception as exc:
+        print(f"[generation] {type(exc).__name__}: {exc}", flush=True)
+        raise PipelineStageError("generation", exc) from exc
 
-    print(
-        f"[timing] gemini: {time.time() - t1:.1f}s",
-        flush=True
-    )
-
-    return response.text
+    print(f"[timing] gemini: {time.time() - t1:.1f}s", flush=True)
+    return response.text or "The model returned an empty response. Please try again."
 
 
 def answer_routed(
@@ -337,84 +400,98 @@ def answer_routed(
     plan,
     custom_instruction="",
     source=None,
-    history=None
+    history=None,
+    model=None,
 ):
-    is_quiz = (
-        plan["intent"] == "generate_questions"
-        and plan["question_spec"]
-    )
-
+    """Retrieve course material and generate an answer using the UI-selected model."""
     t0 = time.time()
+    selected_model = model or GEN_MODEL
+    intent = plan.get("intent", "answer")
 
-    if is_quiz:
-        # Wider retrieval: questions need broader coverage than a single answer.
-        hits = retrieve(
-            question,
-            queries=plan["retrieval_queries"],
-            source=source,
-            k=12,
-            per_topic=6,
-            max_chunks=14
-        )
+    if intent == "summarize_all_documents":
+        try:
+            # Explicit all-PDF requests use a per-document overview sample and
+            # intentionally ignore a single-PDF filter selected in the UI.
+            hits = retrieve_all_documents(per_document=8, max_chunks=64)
+        except Exception as exc:
+            raise PipelineStageError("retrieval", exc) from exc
 
-        prompt = build_question_prompt(
+        if not hits:
+            return (
+                "No readable course PDFs were found in the searchable index. "
+                "Please place the PDFs in the data folder, run ingestion and export the index, then restart Quasar.",
+                [],
+            )
+
+        prompt = build_all_documents_summary_prompt(
             question,
             hits,
-            plan,
-            history
+            style=plan.get("style", "standard"),
+            history=None,  # A collection-wide request must not inherit the previous topic.
+        )
+        text = _generate(
+            prompt,
+            selected_model,
+            0.2,
+            4500,
+            timeout=90000,
         )
 
+    elif intent == "generate_questions" and plan.get("question_spec"):
         try:
-            text = _generate(
-                prompt,
-                QUESTION_MODEL,
-                0.4,
-                3000,
-                timeout=90000
+            hits = retrieve(
+                question,
+                queries=plan.get("retrieval_queries"),
+                source=source,
+                k=12,
+                per_topic=6,
+                max_chunks=14,
             )
+        except Exception as exc:
+            raise PipelineStageError("retrieval", exc) from exc
 
-        except Exception as e:
-            print(
-                f"[question model failed, retrying with {GEN_MODEL}] {e}",
-                flush=True
-            )
+        if not hits:
+            return "I could not find relevant passages in the selected course material.", []
 
-            text = _generate(
-                prompt,
-                GEN_MODEL,
-                0.4,
-                3000,
-                timeout=60000
-            )
+        prompt = build_question_prompt(question, hits, plan, history)
+        text = _generate(
+            prompt,
+            selected_model,
+            0.4,
+            3000,
+            timeout=120000,
+        )
 
     else:
-        hits = retrieve(
-            question,
-            queries=plan["retrieval_queries"],
-            source=source
-        )
+        try:
+            hits = retrieve(
+                question,
+                queries=plan.get("retrieval_queries"),
+                source=source,
+            )
+        except Exception as exc:
+            raise PipelineStageError("retrieval", exc) from exc
+
+        if not hits:
+            return "I could not find relevant passages in the selected course material.", []
 
         prompt = build_prompt(
             question,
             hits,
-            plan["style"],
+            plan.get("style", "standard"),
             custom_instruction,
-            plan["format_notes"],
-            history
+            plan.get("format_notes", ""),
+            history,
         )
-
         text = _generate(
             prompt,
-            GEN_MODEL,
+            selected_model,
             0.2,
-            1500
+            1800,
+            timeout=90000,
         )
 
-    print(
-        f"[timing] total: {time.time() - t0:.1f}s",
-        flush=True
-    )
-
+    print(f"[timing] total: {time.time() - t0:.1f}s", flush=True)
     return text, hits
 
 

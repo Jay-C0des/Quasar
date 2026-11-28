@@ -13,12 +13,33 @@ QUESTION_TYPES = ["mcq", "short", "long", "numerical", "derivation"]
 ROUTER_STYLES = ["standard", "eli5", "summary", "exam", "diagram"]
 EXPLICIT_STYLES = ["standard", "eli5", "summary", "quiz", "exam", "diagram", "custom"]
 
+ALL_DOCUMENT_SUMMARY_RE = re.compile(r"\b(summar(y|ize|ise|izing|ising)|overview|topic overview)\b", re.IGNORECASE)
+ALL_DOCUMENT_SCOPE_RE = re.compile(r"\b(all|every|each|across)\b.{0,35}\b(pdf|pdfs|documents?|files|course notes)\b|\b(pdf|pdfs|documents?|files|course notes)\b.{0,35}\b(all|every|each)\b", re.IGNORECASE)
+
+def is_all_documents_summary(message):
+    """Detect explicit requests to summarize the whole indexed PDF collection."""
+    text = str(message or "").strip()
+    return bool(ALL_DOCUMENT_SUMMARY_RE.search(text) and ALL_DOCUMENT_SCOPE_RE.search(text))
+
+
+def all_documents_summary_plan(ui_style="auto"):
+    style = ui_style if ui_style in EXPLICIT_STYLES else "standard"
+    return {
+        "intent": "summarize_all_documents",
+        "topics": ["all indexed course PDFs"],
+        "retrieval_queries": [],
+        "style": style,
+        "format_notes": "Summarize every indexed PDF separately and provide an overall topic map.",
+        "question_spec": None,
+        "routed": True,
+    }
+
 ROUTER_SYSTEM = """You are the query planner for a course assistant for an Engineering Physics class.
 The input is a JSON object with "message" (the student's newest message) and, sometimes, "history" (earlier turns of the same chat, oldest first, each with "role" and "text").
 Return ONE JSON object and nothing else.
 
 Fields:
-- "intent": "answer" if the student wants an explanation or information, or "generate_questions" if they want questions, a quiz, practice problems or a test.
+- "intent": "answer" for a normal explanation, "generate_questions" for practice questions, or "summarize_all_documents" when the student explicitly asks for an overview/summary of all PDFs or course documents.
 - "topics": list of 1 to 3 short physics topic names mentioned or implied.
 - "retrieval_queries": list of 1 to 3 self-contained search queries for finding passages in the course notes. Fix typos, expand abbreviations, replace pronouns, one query per distinct topic.
 - "style": one of "standard", "eli5", "summary", "exam", "diagram". Use "standard" unless the message clearly asks for another.
@@ -87,6 +108,10 @@ def _guess_question_spec(message):
 def fallback_plan(ui_style, message="", history=None):
     """Used when the router is unavailable: a rough keyword-based plan, so the app still works."""
     history = history or []
+    if is_all_documents_summary(message):
+        plan = all_documents_summary_plan(ui_style)
+        plan["routed"] = False
+        return plan
     style = ui_style if ui_style in EXPLICIT_STYLES else "standard"
 
     if QUESTION_REQUEST.search(message):
@@ -133,7 +158,7 @@ def _clean(raw, message, ui_style):
         raw = {}
 
     intent = raw.get("intent")
-    if intent not in ("answer", "generate_questions"):
+    if intent not in ("answer", "generate_questions", "summarize_all_documents"):
         intent = "answer"
 
     queries = raw.get("retrieval_queries")
@@ -177,6 +202,12 @@ def _clean(raw, message, ui_style):
 
 def plan_request(message, ui_style="auto", history=None):
     history = history or []
+
+    # Collection-wide summary is a distinct task. Detect it deterministically and
+    # deliberately exclude prior-topic history so old questions cannot hijack it.
+    if is_all_documents_summary(message):
+        return all_documents_summary_plan(ui_style)
+
     payload = {"message": message[:1500]}
     recent = [{"role": h["role"], "text": h["text"][:500]} for h in history[-4:]]
     if recent:
