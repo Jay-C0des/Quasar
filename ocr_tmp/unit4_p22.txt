@@ -1,0 +1,1 @@
+Quantum Gates PCCO • First, calculate the conjugate transpose U*: = * Now compute  U*U: =[6 9] i-i U*U = = I The same result occurs for UU*, proving it's a unitary matrix. AS&H,PccoE,Pune 22 22

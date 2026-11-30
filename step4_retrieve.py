@@ -70,8 +70,10 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
         multi = len(search_queries) > 1
     else:
         topics = split_topics(question)
-        search_queries = [question] + topics
-        multi = bool(topics)
+        # For vague prompts, expand with related terms
+        expanded = _expand_query(question)
+        search_queries = [question] + topics + [expanded]
+        multi = bool(topics) or expanded != question
 
     sources = None
     if source:
@@ -87,7 +89,8 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
 
     embeddings = embed_queries(search_queries)
 
-    per_query = per_topic if multi else k
+    # Use a larger initial candidate set to increase chances of finding relevant material
+    per_query = per_topic if multi else min(k * 3, 24)
     ranked = []
     for q in embeddings:
         q = q / np.linalg.norm(q)
@@ -119,6 +122,27 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
         }
         for i, score in chosen
     ]
+
+
+def _expand_query(question):
+    """Expand a vague question with related physics/quantum computing terms
+    to improve retrieval coverage for prompts that may use generic wording."""
+    vague_terms = {
+        "quantum": "quantum mechanics wave function schr",
+        "entanglement": "qubit bell inequality",
+        "confinement": "nanoscale quantum dot",
+        "qubit": "quantum two-level system",
+        "superposition": "quantum state superposition",
+        "spin": "magnetic moment polarization",
+        "decoherence": "quantum coherence relaxation",
+    }
+    q = question.lower()
+    for term, expansion in vague_terms.items():
+        if term in q:
+            # Append expansion only if not already present
+            if expansion not in q:
+                return question + " " + expansion
+    return question
 
 def _safe_page_number(value):
     """Convert page metadata to an integer for stable document ordering."""

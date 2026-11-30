@@ -1,0 +1,1 @@
+Quantum Gates: CNOT Gate (Controlled-NOT) PCCOE . The CNOT gate flips the second qubit if and only if the first qubit is I1). Before After Control Target Control Target 10) 10) 10) 10) 10) 10) 11) 10) 11) {1) 11) 11) 10) Truth table of CNOT gate AS&H,PccoE,Pune 38 38

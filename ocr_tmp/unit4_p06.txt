@@ -1,0 +1,1 @@
+ClassicalBits PCCOI Classical Bits Basic unit of information in classical computing A bit can be in one of two states: 0 or 1  All operations rely on manipulating these bits A classical bit: Can be measured completely Can be copied Can be erased Is not changed by measurement AS&H,PccoE,Pune

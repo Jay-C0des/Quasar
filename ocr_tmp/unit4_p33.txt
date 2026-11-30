@@ -1,0 +1,1 @@
+Gates: HadamardGate Quantum (H) PCCO 10) 10) + 11) V2 11) Visualisation of the Hadamard gate on the Bloch sphere, acting on the input state 10) +|1) <o|H V2  In this model, quantum gates = rotations or reflections of the sphere. The Hadamard gate can be seen as: A 90° rotation around the Y-axis. Followed by a 180° rotation around the X-axis AS&H,PccoE,Pune 33

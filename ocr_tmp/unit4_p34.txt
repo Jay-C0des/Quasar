@@ -1,0 +1,1 @@
+Quantum Gates PCCOI  Important single-qubit gates contrasted with the classical case. α/0> +β/1> β|0)+α|1) α/0)+β/1> α|0)-βI1) -x [0) + |1) 10) -[1) α/0) +βI1) - +β V2 V2 Single bit (left) and qubit (right) logic gates. AS&H,PccoE,Pune 34

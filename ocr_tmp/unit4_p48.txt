@@ -1,0 +1,1 @@
+Quantum Circuit tDiagrams PCCO Example 2: Reading quantum circuit diagrams 10) In a quantum circuit, time flows from left to right. Quantum gates are ordered in chronological order with the left-most gate as the gate first applied to the qubits. Step 1: Qubit register: Qubit registers are displayed as horizontal lines, with each line labeled 1, and so on. AS&H,PccoE,Pune 48 48

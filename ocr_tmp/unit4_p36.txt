@@ -1,0 +1,1 @@
+Quantum  Gates: CNOT Gate (Controlled-NOT) PCCOE Matrix Form of CNOT : The CNOT gate acts on two qubits, so it's a 4 X 4 matrix:  This matrix swaps |10)←→ |11), but keeps 100> and 101>unchanged. NOTa aANDb Controlled-NOT (CNOT) IA〉 — _|A) a ORb a XOR b IB) 由IBA) aNANDb CNOT = aNORb= Lo One to multiple bit classical gates AS&H,PccoE,Pune 36 36

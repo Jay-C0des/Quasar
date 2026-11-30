@@ -1,0 +1,1 @@
+Circuit Quantum Diagrams PCCOI Example 3: Apply quantum interference to Hadamard (H) gate. Appling Hadamard gate to IO>: 10) (10)+|1)) V2 Appling Hadamard again: (10)+[1)10) V2 The I 1> parts cancel due to destructive interference. AS&H,PccoE,Pune 50

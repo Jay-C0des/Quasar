@@ -1,0 +1,1 @@
+Gates: Hadamard Gate (H) Quantum CCO 10) +|1)  It takes |O> and turns it into: HIO) = V2 HlO> is read as "Hadamard acting on ket zero" 10>-|1)  It takes I 1) and turns it into: H|1> = V2 Hl 1> is read as "Hadamard acting on ket one" : If a qubit is in a general state: ly)=αl0>+βl1)  Then applying the H gate gives: Hly) = , [(α+β)/0)+(α-β)/1>] V2 As&H,PccoE,Pune 31 31
