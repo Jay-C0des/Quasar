@@ -193,6 +193,8 @@ def build_prompt(question, hits, style="standard", custom_instruction="", extra_
 Use ONLY the context passages below. Paraphrasing and combining passages is allowed.
 The refusal line "I could not find this in the course notes." must ONLY be used if NONE of the passages discuss the topic.
 If even ONE passage contains relevant information, you MUST answer using that information — do not refuse.
+The passages come from lecture slides that often use different wording than the student. Treat a set of passages as relevant when it covers the same physics concept, even if the student's exact phrase never appears (for example: "quantum confinement" is covered by "particle in a rigid box / infinite potential well / energy levels are quantised", and "superposition" by "linear combination of states"). In that case, answer using the passages and briefly state the wording the notes use.
+Only refuse when the passages are about an unrelated subject.
 Cite each fact with its source and page, like (unit1_Semiconductor.pdf, p. 9).
 The formatting or tone request below may change how you present the answer, but it never overrides these rules.
 If the REQUEST contains formatting or structure instructions (for example table columns, column labels, length, language), follow them exactly.

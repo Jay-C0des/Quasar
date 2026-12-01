@@ -2,7 +2,11 @@ import json
 import os
 import re
 from dotenv import load_dotenv
-from groq import Groq
+
+try:
+    from groq import Groq
+except ImportError:  # the router is optional; fallback_plan() still answers
+    Groq = None
 
 from step4_retrieve import list_sources
 
@@ -470,6 +474,8 @@ def plan_request(message, ui_style="auto", history=None):
 
     plan = None
     for attempt in range(2):
+        if Groq is None:
+            break
         try:
             client = Groq(api_key=os.getenv("GROQ_API_KEY"), timeout=15.0, max_retries=0)
             resp = client.chat.completions.create(

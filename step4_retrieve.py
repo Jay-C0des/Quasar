@@ -1,35 +1,182 @@
 import json
+import math
 import os
 import re
+
 import numpy as np
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
 load_dotenv()
+
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
-EMBED_MODEL = "gemini-embedding-001"
-TOP_K = 6          # chunks for a single-topic question
-PER_TOPIC = 3      # chunks per query when the question has several topics
-MAX_CHUNKS = 9     # cap for ordinary topic-search prompts
-UNIT_SAMPLE_INITIAL = 36  # broad coverage for whole-unit question generation
-UNIT_SAMPLE_EXPANDED = 56 # one controlled expansion if the first generation lacks evidence
+# gemini-embedding-001 has a 1000-request/day free-tier cap that silently breaks
+# the whole app once exhausted. gemini-embedding-2 is the current model; the two
+# embedding spaces are incompatible, so the index must be rebuilt with whichever
+# model is configured here (see ingest.py).
+EMBED_MODEL = os.getenv("EMBED_MODEL", "gemini-embedding-2")
+TOP_K = 6
+PER_TOPIC = 3
+MAX_CHUNKS = 9
+UNIT_SAMPLE_INITIAL = 36
+UNIT_SAMPLE_EXPANDED = 56
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+RRF_K = 60
+
 _state = {}
+_lexical = {}
+
+SYNONYMS = {
+    "entanglement": ["entangled", "bell inequality", "epr", "non-local", "qubit correlation"],
+    "entangled": ["entanglement", "bell inequality", "epr"],
+    "confinement": ["quantum dot", "nanoscale", "particle in a box", "potential well", "nano"],
+    "qubit": ["quantum bit", "two-level system", "bloch sphere"],
+    "superposition": ["linear combination", "state vector", "wave function"],
+    "decoherence": ["coherence", "relaxation", "environmental noise"],
+    "tunneling": ["tunnel effect", "barrier penetration", "tunnel diode", "stm"],
+    "superconductivity": ["superconductor", "meissner", "bcs", "critical temperature", "zero resistance"],
+    "semiconductor": ["band gap", "valence band", "conduction band", "doping", "p-n junction"],
+    "laser": ["stimulated emission", "population inversion", "optical cavity", "coherence"],
+    "fibre": ["fiber", "optical fibre", "total internal reflection", "numerical aperture"],
+    "nanotechnology": ["nanoparticle", "nanomaterial", "nanoscale", "quantum dot", "surface area to volume"],
+    "magnetism": ["magnetic", "ferromagnetic", "diamagnetic", "hysteresis"],
+}
+
+
+def _stem(token):
+    """Very small suffix stripper so that entanglement/entangled, confine/
+    confinement and superconducting/superconductivity collapse together."""
+    token = token.lower()
+    for suffix in ("ational", "ization", "isation", "iveness", "fulness", "ousness",
+                   "ations", "ation", "ements", "ement", "ities", "ity", "ings",
+                   "ing", "ences", "ence", "ances", "ance", "ments", "ment",
+                   "ness", "ions", "ion", "ers", "er", "ies", "ied", "ive",
+                   "ous", "ful", "ial", "al", "ic", "ed", "es", "s"):
+        if len(token) - len(suffix) >= 4 and token.endswith(suffix):
+            token = token[: -len(suffix)]
+            break
+    return token
+
+
+def _tokenize(text):
+    return [_stem(t) for t in re.findall(r"[a-z0-9]+", str(text or "").lower())]
+
+
+def _embed_task_prefix(text, kind):
+    """gemini-embedding-2 takes the task instruction in the text itself."""
+    if kind == "query":
+        return f"task: question answering | query: {text}"
+    return f"title: none | text: {text}"
+
 
 def _load_index():
-    if "vecs" not in _state:
-        vecs = np.load(os.path.join(BASE_DIR, "index", "embeddings.npy"))
-        norms = np.linalg.norm(vecs, axis=1, keepdims=True)
-        _state["vecs"] = vecs / np.maximum(norms, 1e-12)
-        with open(os.path.join(BASE_DIR, "index", "meta.json"), encoding="utf-8") as f:
-            _state["meta"] = json.load(f)
+    if "meta" not in _state:
+        vec_path = os.path.join(BASE_DIR, "index", "embeddings.npy")
+        meta_path = os.path.join(BASE_DIR, "index", "meta.json")
+        manifest_path = os.path.join(BASE_DIR, "index", "manifest.json")
+
+        meta = json.load(open(meta_path, encoding="utf-8"))
+
+        if os.path.exists(vec_path):
+            vecs = np.load(vec_path).astype(np.float32)
+            if len(vecs) != len(meta):
+                print(f"[index] vector/meta mismatch ({len(vecs)} vs {len(meta)}), ignoring vectors", flush=True)
+                vecs = None
+        else:
+            vecs = None
+
+        manifest = {}
+        if os.path.exists(manifest_path):
+            try:
+                manifest = json.load(open(manifest_path, encoding="utf-8"))
+            except Exception:
+                manifest = {}
+
+        if vecs is not None and manifest.get("embed_model") not in (None, EMBED_MODEL):
+            print(
+                f"[index] embeddings were built with {manifest.get('embed_model')} but "
+                f"{EMBED_MODEL} is configured; using lexical search until the index is rebuilt "
+                f"(run: python ingest.py)",
+                flush=True,
+            )
+            vecs = None
+
+        if vecs is not None:
+            norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+            vecs = vecs / np.maximum(norms, 1e-12)
+
+        _state["meta"] = meta
+        _state["vecs"] = vecs
+        _state["manifest"] = manifest
     return _state["vecs"], _state["meta"]
+
+
+def _lexical_index():
+    """BM25-style keyword index over the same chunks, so retrieval still works
+    when the embedding endpoint is rate-limited or offline."""
+    if "tokens" not in _lexical:
+        _, meta = _load_index()
+        docs = [_tokenize(m.get("text", "")) for m in meta]
+        lengths = [len(d) for d in docs]
+        df = {}
+        for tokens in docs:
+            for token in set(tokens):
+                df[token] = df.get(token, 0) + 1
+        total = max(len(docs), 1)
+        idf = {t: math.log(1 + (total - n + 0.5) / (n + 0.5)) for t, n in df.items()}
+        _lexical["tokens"] = docs
+        _lexical["tf"] = [dict((t, d.count(t)) for t in set(d)) for d in docs]
+        _lexical["idf"] = idf
+        _lexical["avgdl"] = (sum(lengths) / total) if total else 1.0
+        _lexical["lengths"] = lengths
+    return _lexical
+
+
+def _lexical_scores(query_terms, restrict=None):
+    index = _lexical_index()
+    avgdl = index["avgdl"]
+    k1, b = 1.4, 0.7
+    scores = np.zeros(len(index["tokens"]), dtype=np.float32)
+    if not query_terms:
+        return scores
+    for i, tf in enumerate(index["tf"]):
+        if restrict is not None and not restrict[i]:
+            continue
+        dl = index["lengths"][i]
+        score = 0.0
+        for term, weight in query_terms:
+            if term not in tf:
+                continue
+            freq = tf[term]
+            idf = index["idf"].get(term, 0.0)
+            score += weight * idf * (freq * (k1 + 1)) / (freq + k1 * (1 - b + b * dl / avgdl))
+        scores[i] = score
+    return scores
+
+
+def _query_terms(text):
+    terms = {}
+    for token in _tokenize(text):
+        if len(token) > 1:
+            terms[token] = 1.0
+    for word, extras in SYNONYMS.items():
+        if word in str(text).lower():
+            for extra in extras:
+                for token in _tokenize(extra):
+                    terms.setdefault(token, 0.5)
+    return list(terms.items())
+
+
+def _phrase_bonus(text, phrase):
+    return 1.0 if phrase and phrase.lower() in str(text).lower() else 0.0
+
 
 def list_sources():
     _, meta = _load_index()
     return sorted({m["source"] for m in meta})
+
 
 def split_topics(question):
     parts = re.split(
@@ -40,10 +187,14 @@ def split_topics(question):
     parts = [p.strip() for p in parts if len(p.strip()) > 3]
     return parts[:3] if len(parts) > 1 else []
 
+
 def embed_queries(texts):
     result = client.models.embed_content(
         model=EMBED_MODEL,
-        contents=texts,
+        contents=[
+            types.Content(parts=[types.Part(text=_embed_task_prefix(text, "query"))])
+            for text in texts
+        ],
         config=types.EmbedContentConfig(
             http_options=types.HttpOptions(
                 timeout=20000,
@@ -53,99 +204,116 @@ def embed_queries(texts):
     )
     return [np.array(e.values, dtype=np.float32) for e in result.embeddings]
 
+
+def _expand_query(question):
+    """Append related physics terms so generic wording still matches the notes."""
+    expansions, seen = [], str(question).lower()
+    for term, extras in SYNONYMS.items():
+        if term in seen:
+            for extra in extras:
+                if extra not in seen and extra not in expansions:
+                    expansions.append(extra)
+    return " ".join(expansions)
+
+
+def _fuse(rankings):
+    """Reciprocal-rank fusion: keeps dense and lexical results comparable
+    without having to calibrate two very different score scales."""
+    fused = {}
+    for ranking in rankings:
+        for position, (index, _score) in enumerate(ranking):
+            fused[index] = fused.get(index, 0.0) + 1.0 / (RRF_K + position + 1)
+    return sorted(fused.items(), key=lambda item: -item[1])
+
+
 def retrieve(question, k=TOP_K, queries=None, source=None,
              per_topic=PER_TOPIC, max_chunks=MAX_CHUNKS, strict_source=False):
-    """
-    source: None, a single filename, or a list of filenames (for multi-unit requests).
-    strict_source: when True, a source filter that matches nothing in the index is a hard
-    error (raises ValueError) instead of being silently dropped. Used for explicit unit
-    requests, where falling back to an unfiltered search would be wrong. The general-purpose
-    "Limit to one PDF" dropdown in Settings keeps the old, looser default (strict_source=False)
-    since app.py already validates that source against list_sources() before calling here.
+    """Hybrid (dense + keyword) retrieval over the exported index.
+
+    Dense search is attempted first; if the embedding endpoint fails for any
+    reason the keyword index still answers, so a quota error never turns into
+    "could not access the course search service".
     """
     vecs, meta = _load_index()
+    if not meta:
+        return []
 
     if queries:
-        search_queries = queries[:3]
-        multi = len(search_queries) > 1
+        # Always keep the student's own wording. The router paraphrases queries,
+        # and a paraphrase can drop the literal term the course notes use
+        # ("quantum confinement" -> "size dependence of bandgap"), which used to
+        # produce a confident "I could not find this in the course notes."
+        raw_queries = [str(q).strip() for q in queries if str(q).strip()][:3]
+        search_queries = [question] + [q for q in raw_queries if q.lower() != question.lower()]
     else:
         topics = split_topics(question)
-        # For vague prompts, expand with related terms
-        expanded = _expand_query(question)
-        search_queries = [question] + topics + [expanded]
-        multi = bool(topics) or expanded != question
+        search_queries = [question] + topics
+
+    expanded = _expand_query(question)
+    if expanded:
+        search_queries.append(f"{question} {expanded}")
+    search_queries = list(dict.fromkeys(search_queries))[:4]
 
     sources = None
     if source:
         sources = [source] if isinstance(source, str) else list(source)
 
-    mask = None
+    restrict = None
     if sources:
-        mask = np.array([m["source"] in sources for m in meta])
-        if not mask.any():
+        restrict = np.array([m["source"] in sources for m in meta])
+        if not restrict.any():
             if strict_source:
                 raise ValueError(f"No indexed passages found for source(s): {sources}")
-            mask = None  # legacy fallback, kept only for the non-strict dropdown path
+            restrict = None
 
-    embeddings = embed_queries(search_queries)
+    per_query = per_topic if len(search_queries) > 1 else min(k * 3, 24)
 
-    # Use a larger initial candidate set to increase chances of finding relevant material
-    per_query = per_topic if multi else min(k * 3, 24)
-    ranked = []
-    for q in embeddings:
-        q = q / np.linalg.norm(q)
-        sims = vecs @ q
-        if mask is not None:
-            sims = np.where(mask, sims, -1.0)
-        top = np.argsort(-sims)[:per_query]
-        if mask is not None:
-            top = [i for i in top if mask[i]]
-        ranked.append([(int(i), float(sims[i])) for i in top])
+    rankings = []
 
-    chosen, seen = [], set()
-    for rank in range(per_query):
-        for results in ranked:
-            if rank < len(results):
-                idx, score = results[rank]
-                if idx not in seen:
-                    seen.add(idx)
-                    chosen.append((idx, score))
-    limit = max_chunks if multi else k
-    chosen = chosen[:limit]
+    if vecs is not None:
+        try:
+            embeddings = embed_queries(search_queries)
+        except Exception as exc:
+            print(f"[retrieval] dense search unavailable ({type(exc).__name__}), using keyword search", flush=True)
+            embeddings = []
+        for query, vector in zip(search_queries, embeddings):
+            norm = np.linalg.norm(vector)
+            if not norm:
+                continue
+            sims = vecs @ (vector / norm)
+            if restrict is not None:
+                sims = np.where(restrict, sims, -1.0)
+            top = np.argsort(-sims)[:per_query]
+            rankings.append([(int(i), float(sims[i])) for i in top if sims[i] > -0.5])
 
-    return [
-        {
-            "text": meta[i]["text"],
-            "source": meta[i]["source"],
-            "page": meta[i]["page"],
+    for query in search_queries:
+        scores = _lexical_scores(_query_terms(query), restrict)
+        if not scores.any():
+            continue
+        top = np.argsort(-scores)[:per_query]
+        rankings.append([(int(i), float(scores[i])) for i in top if scores[i] > 0])
+
+    if not rankings:
+        # Last resort: never return nothing when the index is non-empty.
+        candidates = [i for i in range(len(meta)) if restrict is None or restrict[i]]
+        rankings.append([(i, 0.0) for i in candidates[:max_chunks]])
+
+    fused = _fuse(rankings)
+    limit = max_chunks if len(search_queries) > 1 else k
+
+    results = []
+    for index, score in fused[:limit]:
+        item = meta[index]
+        results.append({
+            "text": item.get("text", ""),
+            "source": item.get("source", ""),
+            "page": item.get("page", "?"),
             "score": round(score, 4),
-        }
-        for i, score in chosen
-    ]
+        })
+    return results
 
-
-def _expand_query(question):
-    """Expand a vague question with related physics/quantum computing terms
-    to improve retrieval coverage for prompts that may use generic wording."""
-    vague_terms = {
-        "quantum": "quantum mechanics wave function schr",
-        "entanglement": "qubit bell inequality",
-        "confinement": "nanoscale quantum dot",
-        "qubit": "quantum two-level system",
-        "superposition": "quantum state superposition",
-        "spin": "magnetic moment polarization",
-        "decoherence": "quantum coherence relaxation",
-    }
-    q = question.lower()
-    for term, expansion in vague_terms.items():
-        if term in q:
-            # Append expansion only if not already present
-            if expansion not in q:
-                return question + " " + expansion
-    return question
 
 def _safe_page_number(value):
-    """Convert page metadata to an integer for stable document ordering."""
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -153,16 +321,12 @@ def _safe_page_number(value):
 
 
 def _allocate_source_budgets(source_entries, total_budget):
-    """Distribute a chunk budget evenly across requested documents without
-    assigning more chunks to a source than it actually contains."""
-    sources = list(source_entries)
-    budgets = {source: 0 for source in sources}
-    capacities = {source: len(source_entries[source]) for source in sources}
+    budgets = {s: 0 for s in source_entries}
+    capacities = {s: len(e) for s, e in source_entries.items()}
     remaining = min(max(0, int(total_budget)), sum(capacities.values()))
-
     while remaining:
         progressed = False
-        for source in sources:
+        for source in source_entries:
             if budgets[source] < capacities[source] and remaining > 0:
                 budgets[source] += 1
                 remaining -= 1
@@ -173,100 +337,60 @@ def _allocate_source_budgets(source_entries, total_budget):
 
 
 def retrieve_unit_sample(sources, k=UNIT_SAMPLE_INITIAL):
-    """Build a broad, page-diverse sample from the complete requested unit(s).
-
-    Unlike semantic retrieval, whole-unit practice requests should not depend
-    on a single query embedding. The first pass samples across the full page
-    range, selecting at least one passage from as many distinct pages as the
-    budget permits. If the budget exceeds the number of pages, it adds further
-    chunks from pages that contain multiple chunks.
-
-    A requested source that is absent from the index is a hard error. This
-    function never falls back to another document.
-    """
+    """Broad, page-diverse sample of whole unit(s) for practice-question runs."""
     _, meta = _load_index()
-    if isinstance(sources, str):
-        requested = [sources]
-    else:
-        requested = list(sources or [])
-
-    # Preserve order while removing duplicates.
+    requested = [sources] if isinstance(sources, str) else list(sources or [])
     requested = list(dict.fromkeys(requested))
     if not requested:
         raise ValueError("Whole-unit retrieval requires at least one source filename.")
 
-    indexed_sources = {item.get("source") for item in meta}
-    missing = [source for source in requested if source not in indexed_sources]
+    indexed = {item.get("source") for item in meta}
+    missing = [s for s in requested if s not in indexed]
     if missing:
         raise ValueError(f"No indexed passages found for requested source(s): {missing}")
 
     source_entries = {
         source: [
-            (index, item)
-            for index, item in enumerate(meta)
+            (i, item) for i, item in enumerate(meta)
             if item.get("source") == source and str(item.get("text", "")).strip()
         ]
         for source in requested
     }
-    empty_sources = [source for source, entries in source_entries.items() if not entries]
-    if empty_sources:
-        raise ValueError(f"Requested source(s) contain no readable indexed passages: {empty_sources}")
+    empty = [s for s, e in source_entries.items() if not e]
+    if empty:
+        raise ValueError(f"Requested source(s) contain no readable indexed passages: {empty}")
 
-    budget = max(len(requested), int(k))
-    budgets = _allocate_source_budgets(source_entries, budget)
+    budgets = _allocate_source_budgets(source_entries, max(len(requested), int(k)))
     selected = []
 
     for source in requested:
-        entries = sorted(
-            source_entries[source],
-            key=lambda pair: (_safe_page_number(pair[1].get("page")), pair[0]),
-        )
-        source_budget = budgets[source]
-        if source_budget <= 0:
+        entries = sorted(source_entries[source], key=lambda p: (_safe_page_number(p[1].get("page")), p[0]))
+        budget = budgets[source]
+        if budget <= 0:
             continue
-
         by_page = {}
         for index, item in entries:
-            page = _safe_page_number(item.get("page"))
-            by_page.setdefault(page, []).append((index, item))
-
+            by_page.setdefault(_safe_page_number(item.get("page")), []).append((index, item))
         pages = sorted(by_page)
-        chosen_for_source = []
-        seen_indices = set()
+        chosen, seen = [], set()
 
-        # Pass 1: choose one passage from pages distributed over the entire unit.
-        page_count = min(source_budget, len(pages))
-        page_positions = np.linspace(0, len(pages) - 1, num=page_count, dtype=int)
-        for position in page_positions:
-            page = pages[int(position)]
-            page_entries = by_page[page]
-            index, item = page_entries[0]
-            if index not in seen_indices:
-                seen_indices.add(index)
-                chosen_for_source.append((index, item))
+        for position in np.linspace(0, len(pages) - 1, num=min(budget, len(pages)), dtype=int):
+            index, item = by_page[pages[int(position)]][0]
+            if index not in seen:
+                seen.add(index)
+                chosen.append((index, item))
 
-        # Pass 2: if the unit has fewer pages than the budget, include additional
-        # chunks from multi-chunk pages, spaced over the remaining document content.
-        remaining_entries = [pair for pair in entries if pair[0] not in seen_indices]
-        needed = source_budget - len(chosen_for_source)
-        if needed > 0 and remaining_entries:
-            positions = np.linspace(
-                0,
-                len(remaining_entries) - 1,
-                num=min(needed, len(remaining_entries)),
-                dtype=int,
-            )
-            for position in positions:
-                index, item = remaining_entries[int(position)]
-                if index not in seen_indices:
-                    seen_indices.add(index)
-                    chosen_for_source.append((index, item))
+        remaining = [p for p in entries if p[0] not in seen]
+        needed = budget - len(chosen)
+        if needed > 0 and remaining:
+            for position in np.linspace(0, len(remaining) - 1, num=min(needed, len(remaining)), dtype=int):
+                index, item = remaining[int(position)]
+                if index not in seen:
+                    seen.add(index)
+                    chosen.append((index, item))
 
-        # Preserve page/document order in the final prompt for easier source review.
-        chosen_for_source.sort(
-            key=lambda pair: (_safe_page_number(pair[1].get("page")), pair[0])
-        )
-        for index, item in chosen_for_source:
+        chosen.sort(key=lambda p: (_safe_page_number(p[1].get("page")), p[0]))
+        for _index, item in chosen:
             selected.append({
                 "text": item.get("text", ""),
                 "source": source,
@@ -284,20 +408,11 @@ def retrieve_unit_sample(sources, k=UNIT_SAMPLE_INITIAL):
 
 
 def retrieve_all_documents(per_document=5, max_chunks=40):
-    """Return evenly distributed representative passages from every indexed PDF.
-
-    This route intentionally does not call the embedding API: a collection-wide
-    overview should not be reduced to the nearest matches for one search query.
-    It samples pages across each source so every indexed PDF is represented.
-    """
+    """Evenly distributed passages from every indexed PDF (no embedding call)."""
     _, meta = _load_index()
-    if not meta:
-        return []
-
     grouped = {}
     for index, item in enumerate(meta):
-        source_name = item.get("source", "Unknown source")
-        grouped.setdefault(source_name, []).append((index, item))
+        grouped.setdefault(item.get("source", "Unknown source"), []).append((index, item))
 
     sources = sorted(grouped)
     if not sources:
@@ -307,44 +422,32 @@ def retrieve_all_documents(per_document=5, max_chunks=40):
     selected = []
 
     for source_name in sources:
-        entries = sorted(
-            grouped[source_name],
-            key=lambda pair: (int(pair[1].get("page", 0)), pair[0])
-        )
-
+        entries = sorted(grouped[source_name], key=lambda p: (_safe_page_number(p[1].get("page")), p[0]))
         by_page = {}
         for index, item in entries:
-            by_page.setdefault(int(item.get("page", 0)), []).append((index, item))
-
+            by_page.setdefault(_safe_page_number(item.get("page")), []).append((index, item))
         pages = sorted(by_page)
         if not pages:
             continue
 
-        page_count = min(budget_per_document, len(pages))
-        page_positions = np.linspace(0, len(pages) - 1, num=page_count, dtype=int)
-        chosen_for_source = []
-        seen_indices = set()
+        chosen, seen = [], set()
+        for position in np.linspace(0, len(pages) - 1, num=min(budget_per_document, len(pages)), dtype=int):
+            index, item = by_page[pages[int(position)]][0]
+            if index not in seen:
+                seen.add(index)
+                chosen.append((index, item))
 
-        for position in page_positions:
-            page = pages[int(position)]
-            index, item = by_page[page][0]
-            if index not in seen_indices:
-                seen_indices.add(index)
-                chosen_for_source.append((index, item))
-
-        if len(chosen_for_source) < budget_per_document:
-            remaining = [pair for pair in entries if pair[0] not in seen_indices]
-            needed = budget_per_document - len(chosen_for_source)
+        if len(chosen) < budget_per_document:
+            remaining = [p for p in entries if p[0] not in seen]
+            needed = budget_per_document - len(chosen)
             if remaining:
-                positions = np.linspace(0, len(remaining) - 1,
-                                        num=min(needed, len(remaining)), dtype=int)
-                for position in positions:
+                for position in np.linspace(0, len(remaining) - 1, num=min(needed, len(remaining)), dtype=int):
                     pair = remaining[int(position)]
-                    if pair[0] not in seen_indices:
-                        seen_indices.add(pair[0])
-                        chosen_for_source.append(pair)
+                    if pair[0] not in seen:
+                        seen.add(pair[0])
+                        chosen.append(pair)
 
-        for index, item in chosen_for_source:
+        for _index, item in chosen:
             selected.append({
                 "text": item.get("text", ""),
                 "source": source_name,

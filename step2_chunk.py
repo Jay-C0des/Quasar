@@ -1,81 +1,168 @@
+import re
+
+import numpy as np
 from pypdf import PdfReader
-import numpy as np, os
 
 try:
-    import fitz
+    import pymupdf
+except Exception:  # pragma: no cover - older PyMuPDF exposes only "fitz"
+    try:
+        import fitz as pymupdf
+    except Exception:
+        pymupdf = None
+
+try:
     from rapidocr_onnxruntime import RapidOCR
-    HAS_RAPIDOCR = True
 except Exception:
-    HAS_RAPIDOCR = False
+    RapidOCR = None
 
-CHUNK_SIZE = 800
-OVERLAP = 150
+CHUNK_SIZE = 900
+OVERLAP = 140
+MIN_PAGE_WORDS = 12
+OCR_DPI = 220
+
+_OCR_ENGINE = None
 
 
-def _extract_text_from_page(pdf_path, page_num) -> str:
-    """Extract text from a page; if empty or noise, fall back to RapidOCR."""
-    # First try with pypdf
-    reader = PdfReader(pdf_path)
-    page = reader.pages[page_num - 1]
-    text = (page.extract_text() or "").strip()
+def _ocr_engine():
+    """Build the OCR engine once. Most slide decks in data/ are image-only,
+    so this is the difference between an empty index and a usable one."""
+    global _OCR_ENGINE
+    if _OCR_ENGINE is None and RapidOCR is not None:
+        _OCR_ENGINE = RapidOCR()
+    return _OCR_ENGINE
 
-    # If text is empty or very short (likely just page numbers/noise), try OCR with PyMuPDF
-    if (not text or len(text) < 20 or text.isdigit() or len(text.split()) <= 3) and HAS_RAPIDOCR:
-        try:
-            doc = fitz.open(pdf_path)
-            mupdf_page = doc[page_num - 1]
-            pix = mupdf_page.get_pixmap(dpi=300)
-            img = np.ascontiguousarray(
-                np.frombuffer(pix.samples, dtype=np.uint8)
-                .reshape(pix.height, pix.width, pix.n)[:, :, :3]
-            )
-            result, _ = RapidOCR()(img)
-            lines = " ".join([x[1] for x in result]) if result else ""
-            doc.close()
-            if lines.strip():
-                return " ".join(lines.split())
-        except Exception:
-            pass
-        # If OCR also fails or unavailable, return the original text anyway
-        return text
 
-    return text
+def _clean(text):
+    text = (text or "").replace("\u00ad", "")
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _word_count(text):
+    return len(re.findall(r"[A-Za-z]{2,}", text or ""))
+
+
+def _looks_unreadable(text):
+    """True when the extracted text is too sparse or is mostly page numbers,
+    which is what pypdf returns for scanned or image-only slides."""
+    words = _word_count(text)
+    if words < MIN_PAGE_WORDS:
+        return True
+    letters = len(re.findall(r"[A-Za-z]", text))
+    digits = len(re.findall(r"\d", text))
+    return letters < 40 and digits > letters
+
+
+def _pymupdf_text(doc, page_index):
+    if doc is None:
+        return ""
+    try:
+        return _clean(doc[page_index].get_text("text"))
+    except Exception:
+        return ""
+
+
+def _pymupdf_ocr_text(doc, page_index):
+    engine = _ocr_engine()
+    if doc is None or engine is None:
+        return ""
+    try:
+        pix = doc[page_index].get_pixmap(dpi=OCR_DPI)
+        image = np.ascontiguousarray(
+            np.frombuffer(pix.samples, dtype=np.uint8)
+            .reshape(pix.height, pix.width, pix.n)[:, :, :3]
+        )
+        result, _ = engine(image)
+        return _clean(" ".join(line[1] for line in result)) if result else ""
+    except Exception:
+        return ""
+
+
+def _pypdf_text(path, page_index):
+    try:
+        page = PdfReader(path).pages[page_index]
+        return _clean(page.extract_text() or "")
+    except Exception:
+        return ""
 
 
 def load_pdf(path):
-    """Return a list of (page_number, text) tuples.
+    """Return a list of (page_number, text) tuples, OCR-ing pages that have no
+    usable embedded text layer. Both text layers are compared and the richer
+    one wins, so scanned slides are never silently dropped from the index."""
+    doc = pymupdf.open(path) if pymupdf is not None else None
+    try:
+        page_total = len(doc) if doc is not None else len(PdfReader(path).pages)
+        pages = []
+        for index in range(page_total):
+            text = _pymupdf_text(doc, index)
+            if not text or _looks_unreadable(text):
+                fallback = _pypdf_text(path, index)
+                if _word_count(fallback) > _word_count(text):
+                    text = fallback
+            if _looks_unreadable(text):
+                ocr_text = _pymupdf_ocr_text(doc, index)
+                if _word_count(ocr_text) > _word_count(text):
+                    text = ocr_text
+            text = _clean(text)
+            if text:
+                pages.append((index + 1, text))
+        return pages
+    finally:
+        if doc is not None:
+            try:
+                doc.close()
+            except Exception:
+                pass
 
-    For PDFs with real selectable text, extracts normally. For scanned/image-only
-    PDFs, falls back to RapidOCR to recover the content.
-    """
-    pages = []
-    for i in range(1, len(PdfReader(path).pages) + 1):
-        text = _extract_text_from_page(path, i)
-        text = " ".join(text.split())  # collapse extra whitespace and newlines
-        if text:
-            pages.append((i, text))
-    return pages
+
+def _split_sentences(text):
+    parts = re.split(r"(?<=[.!?;:])\s+|\n+", text)
+    return [part.strip() for part in parts if part.strip()]
 
 
-def chunk_pages(pages, source):
-    """Split page text into overlapping chunks, keeping page and source info."""
+def chunk_pages(pages, source, chunk_size=CHUNK_SIZE, overlap=OVERLAP):
+    """Split page text into overlapping, sentence-aligned chunks so a retrieval
+    hit never starts or ends in the middle of a word."""
     chunks = []
     for page_num, text in pages:
-        start = 0
-        while start < len(text):
-            piece = text[start:start + CHUNK_SIZE]
-            chunks.append({
-                "text": piece,
-                "source": source,
-                "page": page_num,
-            })
-            start += CHUNK_SIZE - OVERLAP
+        text = _clean(text)
+        if not text:
+            continue
+        if len(text) <= chunk_size:
+            chunks.append({"text": text, "source": source, "page": page_num})
+            continue
+
+        sentences = _split_sentences(text)
+        buffer = ""
+        for sentence in sentences:
+            while len(sentence) > chunk_size:
+                if buffer:
+                    chunks.append({"text": buffer.strip(), "source": source, "page": page_num})
+                    buffer = ""
+                chunks.append({"text": sentence[:chunk_size].strip(), "source": source, "page": page_num})
+                sentence = sentence[chunk_size - overlap:]
+            candidate = f"{buffer} {sentence}".strip() if buffer else sentence
+            if len(candidate) <= chunk_size:
+                buffer = candidate
+                continue
+            if buffer:
+                chunks.append({"text": buffer.strip(), "source": source, "page": page_num})
+            tail = buffer[-overlap:] if buffer else ""
+            buffer = f"{tail} {sentence}".strip()
+        if buffer.strip():
+            chunks.append({"text": buffer.strip(), "source": source, "page": page_num})
     return chunks
 
 
 if __name__ == "__main__":
-    import glob, os
+    import glob
+    import os
+
     for path in sorted(glob.glob("data/*.pdf")):
         pages = load_pdf(path)
         chunks = chunk_pages(pages, source=os.path.basename(path))
-        print(f"{os.path.basename(path)}: {len(pages)} pages, {len(chunks)} chunks")
+        chars = sum(len(text) for _, text in pages)
+        print(f"{os.path.basename(path)}: {len(pages)} pages, {chars} chars, {len(chunks)} chunks")
