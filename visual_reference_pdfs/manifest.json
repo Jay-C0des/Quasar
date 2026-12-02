@@ -1,0 +1,2631 @@
+{
+  "description": "Rasterized image-only copies of the six Quasar Engineering Physics course PDFs.",
+  "render_dpi": 144,
+  "pages": [
+    {
+      "original": "Unit1_Semiconductor.pdf",
+      "image_only_pdf": "Unit1_Semiconductor_image_only.pdf",
+      "page_count": 65,
+      "file_size_bytes": 8103294,
+      "file_size_mib": 7.73,
+      "page_renders": [
+        {
+          "page": 1,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 2,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 3,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 4,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 5,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 6,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 7,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 8,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 9,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 10,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 11,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 12,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 13,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 14,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 15,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 16,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 17,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 18,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 19,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 20,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 21,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 22,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 23,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 24,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 25,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 26,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 27,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 28,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 29,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 30,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 31,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 32,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 33,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 34,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 35,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 36,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 37,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 38,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 39,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 40,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 41,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 42,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 43,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 44,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 45,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 46,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 47,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 48,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 49,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 50,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 51,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 52,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 53,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 54,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 55,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 56,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 57,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 58,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 59,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 60,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 61,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 62,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 63,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 64,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        },
+        {
+          "page": 65,
+          "width_pt": 792.0,
+          "height_pt": 612.0,
+          "image_width_px": 1584,
+          "image_height_px": 1224
+        }
+      ],
+      "verification": {
+        "page_count_matches": true,
+        "selectable_text_layer": false,
+        "each_page_has_embedded_image": true,
+        "pages_checked": 65
+      }
+    },
+    {
+      "original": "Unit2_Laser_Fibre Optics(1).pdf",
+      "image_only_pdf": "Unit2_Laser_Fibre_Optics_image_only.pdf",
+      "page_count": 43,
+      "file_size_bytes": 6251157,
+      "file_size_mib": 5.96,
+      "page_renders": [
+        {
+          "page": 1,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 2,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 3,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 4,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 5,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 6,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 7,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 8,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 9,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 10,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 11,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 12,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 13,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 14,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 15,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 16,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 17,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 18,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 19,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 20,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 21,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 22,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 23,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 24,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 25,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 26,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 27,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 28,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 29,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 30,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 31,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 32,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 33,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 34,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 35,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 36,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 37,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 38,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 39,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 40,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 41,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 42,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 43,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        }
+      ],
+      "verification": {
+        "page_count_matches": true,
+        "selectable_text_layer": false,
+        "each_page_has_embedded_image": true,
+        "pages_checked": 43
+      }
+    },
+    {
+      "original": "Unit3_Quantum_Mechanics.pdf",
+      "image_only_pdf": "Unit3_Quantum_Mechanics_image_only.pdf",
+      "page_count": 69,
+      "file_size_bytes": 7896480,
+      "file_size_mib": 7.53,
+      "page_renders": [
+        {
+          "page": 1,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 2,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 3,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 4,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 5,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 6,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 7,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 8,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 9,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 10,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 11,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 12,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 13,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 14,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 15,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 16,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 17,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 18,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 19,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 20,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 21,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 22,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 23,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 24,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 25,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 26,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 27,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 28,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 29,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 30,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 31,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 32,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 33,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 34,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 35,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 36,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 37,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 38,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 39,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 40,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 41,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 42,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 43,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 44,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 45,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 46,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 47,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 48,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 49,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 50,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 51,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 52,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 53,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 54,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 55,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 56,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 57,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 58,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 59,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 60,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 61,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 62,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 63,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 64,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 65,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 66,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 67,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 68,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 69,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        }
+      ],
+      "verification": {
+        "page_count_matches": true,
+        "selectable_text_layer": false,
+        "each_page_has_embedded_image": true,
+        "pages_checked": 69
+      }
+    },
+    {
+      "original": "Unit4_Quantum_Computing(1).pdf",
+      "image_only_pdf": "Unit4_Quantum_Computing_image_only.pdf",
+      "page_count": 50,
+      "file_size_bytes": 7304735,
+      "file_size_mib": 6.97,
+      "page_renders": [
+        {
+          "page": 1,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 2,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 3,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 4,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 5,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 6,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 7,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 8,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 9,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 10,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 11,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 12,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 13,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 14,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 15,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 16,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 17,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 18,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 19,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 20,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 21,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 22,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 23,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 24,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 25,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 26,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 27,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 28,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 29,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 30,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 31,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 32,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 33,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 34,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 35,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 36,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 37,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 38,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 39,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 40,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 41,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 42,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 43,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 44,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 45,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 46,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 47,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 48,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 49,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        },
+        {
+          "page": 50,
+          "width_pt": 540.0,
+          "height_pt": 720.0,
+          "image_width_px": 1080,
+          "image_height_px": 1440
+        }
+      ],
+      "verification": {
+        "page_count_matches": true,
+        "selectable_text_layer": false,
+        "each_page_has_embedded_image": true,
+        "pages_checked": 50
+      }
+    },
+    {
+      "original": "Unit5_Superconductivity&Magnetism(1).pdf",
+      "image_only_pdf": "Unit5_Superconductivity_Magnetism_image_only.pdf",
+      "page_count": 45,
+      "file_size_bytes": 5972730,
+      "file_size_mib": 5.7,
+      "page_renders": [
+        {
+          "page": 1,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 2,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 3,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 4,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 5,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 6,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 7,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 8,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 9,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 10,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 11,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 12,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 13,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 14,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 15,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 16,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 17,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 18,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 19,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 20,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 21,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 22,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 23,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 24,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 25,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 26,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 27,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 28,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 29,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 30,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 31,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 32,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 33,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 34,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 35,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 36,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 37,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 38,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 39,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 40,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 41,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 42,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 43,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 44,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 45,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        }
+      ],
+      "verification": {
+        "page_count_matches": true,
+        "selectable_text_layer": false,
+        "each_page_has_embedded_image": true,
+        "pages_checked": 45
+      }
+    },
+    {
+      "original": "Unit6_Nanotechnology(1).pdf",
+      "image_only_pdf": "Unit6_Nanotechnology_image_only.pdf",
+      "page_count": 90,
+      "file_size_bytes": 30699870,
+      "file_size_mib": 29.28,
+      "page_renders": [
+        {
+          "page": 1,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 2,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 3,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 4,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 5,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 6,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 7,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 8,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 9,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 10,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 11,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 12,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 13,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 14,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 15,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 16,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 17,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 18,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 19,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 20,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 21,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 22,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 23,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 24,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 25,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 26,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 27,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 28,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 29,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 30,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 31,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 32,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 33,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 34,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 35,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 36,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 37,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 38,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 39,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 40,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 41,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 42,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 43,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 44,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 45,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 46,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 47,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 48,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 49,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 50,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 51,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 52,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 53,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 54,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 55,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 56,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 57,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 58,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 59,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 60,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 61,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 62,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 63,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 64,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 65,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 66,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 67,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 68,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 69,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 70,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 71,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 72,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 73,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 74,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 75,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 76,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 77,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 78,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 79,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 80,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 81,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 82,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 83,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 84,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 85,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 86,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 87,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 88,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 89,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        },
+        {
+          "page": 90,
+          "width_pt": 720.0,
+          "height_pt": 540.0,
+          "image_width_px": 1440,
+          "image_height_px": 1080
+        }
+      ],
+      "verification": {
+        "page_count_matches": true,
+        "selectable_text_layer": false,
+        "each_page_has_embedded_image": true,
+        "pages_checked": 90
+      }
+    }
+  ],
+  "important_note": "These PDFs contain one raster image per page and no selectable/searchable text layer. Keep the original PDFs for text extraction and citations."
+}

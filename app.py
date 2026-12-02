@@ -1,22 +1,30 @@
+import io
 import os
 import time
 import base64
+import mimetypes
 import traceback
 from collections import defaultdict
 
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, send_file
 from google import genai
 from google.genai import types
 from werkzeug.exceptions import HTTPException
+
+from step2_chunk import pymupdf
 
 load_dotenv()
 
 from step3_route import plan_request
 from step4_retrieve import list_sources
-from step5_generate import answer_routed
+from step5_generate import answer_routed, interpret_uploads, looks_like_image_error
+from visual_search import select_diagram
+from visual_index import get_diagram, resolve_diagram_image_path
 
 app = Flask(__name__)
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
@@ -26,6 +34,8 @@ ALLOWED_MODELS = [
     "gemini-3.6-flash",
     "gemini-3.8-flash",
 ]
+
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 DISPLAY_INSTRUCTIONS = """For scientific, mathematical, and tabular answers:
 - Use real Unicode Greek letters and mathematical symbols wherever available, such as Φ, φ, λ, μ, α, β, θ, π, Ω, Δ and ×.
@@ -49,6 +59,16 @@ def client_ip():
     if forwarded:
         return forwarded.split(",")[0].strip()
     return request.remote_addr
+
+
+def _is_image_unsupported(exc):
+    """True when a model rejects an attachment because it has no vision support."""
+    detail = str(exc).lower()
+    return (
+        "does not support image input" in detail
+        or ("image input" in detail and "support" in detail)
+        or "no image support" in detail
+    )
 
 
 def is_rate_limited(ip):
@@ -177,6 +197,122 @@ def sources():
     return jsonify({"sources": list_sources()})
 
 
+_page_image_cache = {}
+
+
+@app.route("/page-image")
+def page_image():
+    """Render a single page of an indexed course PDF to a PNG.
+
+    This route is retained for features that still need a full-page render.
+    Diagram previews no longer use it: they use individually cropped, indexed
+    diagrams served by ``/diagram-image``. Diagnostics are printed to the server
+    log only; the browser receives a generic message with no internal paths or
+    exception text.
+    """
+    source = request.args.get("source", "")
+    if source not in list_sources():
+        print(f"[page-image] unknown source {source!r}", flush=True)
+        return "not found", 404
+
+    try:
+        page_num = int(request.args.get("page", "0"))
+    except (TypeError, ValueError):
+        print(f"[page-image] bad page {request.args.get('page')!r} for {source!r}", flush=True)
+        return "bad page", 400
+
+    key = (source, page_num)
+    cached = _page_image_cache.get(key)
+    if cached is not None:
+        return send_file(io.BytesIO(cached), mimetype="image/png")
+
+    if pymupdf is None:
+        print(
+            f"[page-image] PyMuPDF unavailable; cannot render {source!r} p.{page_num}",
+            flush=True,
+        )
+        return "pdf rendering unavailable", 503
+
+    path = os.path.join(BASE_DIR, "data", source)
+    if not os.path.exists(path):
+        print(f"[page-image] source file missing on disk for {source!r}", flush=True)
+        return "not found", 404
+
+    try:
+        doc = pymupdf.open(path)
+    except Exception as exc:
+        print(f"[page-image] could not open {source!r}: {type(exc).__name__}", flush=True)
+        return "could not open document", 500
+
+    try:
+        if page_num < 1 or page_num > len(doc):
+            print(
+                f"[page-image] page {page_num} out of range for {source!r} "
+                f"(1-{len(doc)})",
+                flush=True,
+            )
+            return "page out of range", 404
+        pix = doc[page_num - 1].get_pixmap(dpi=110)
+        png = pix.tobytes("png")
+        if not png or not png.startswith(b"\x89PNG"):
+            print(f"[page-image] render produced no PNG for {source!r} p.{page_num}", flush=True)
+            return "could not render page", 500
+    except Exception as exc:
+        print(
+            f"[page-image] render failed for {source!r} p.{page_num}: "
+            f"{type(exc).__name__}",
+            flush=True,
+        )
+        return "could not render page", 500
+    finally:
+        try:
+            doc.close()
+        except Exception:
+            pass
+
+    _page_image_cache[key] = png
+    return send_file(io.BytesIO(png), mimetype="image/png")
+
+
+@app.route("/diagram-image")
+def diagram_image():
+    """Serve a single indexed diagram crop by its validated identifier.
+
+    The browser only ever sends a diagram id; the id is looked up in the visual
+    index metadata and the image path is resolved safely (no arbitrary
+    filesystem paths are accepted from the request).
+    """
+    diagram_id = request.args.get("id", "")
+    diagram = get_diagram(diagram_id)
+    if not diagram:
+        print(f"[diagram-image] unknown id {diagram_id!r}", flush=True)
+        return "not found", 404
+
+    image_path = resolve_diagram_image_path(diagram)
+    if not image_path:
+        print(
+            f"[diagram-image] image missing or unsafe for id {diagram_id!r}",
+            flush=True,
+        )
+        return "not found", 404
+
+    mimetype = mimetypes.guess_type(image_path)[0] or "image/png"
+    return send_file(image_path, mimetype=mimetype)
+
+
+@app.route("/pdf")
+def pdf_file():
+    """Serve a raw course PDF so the browser's built-in viewer can render a page
+    (used as a dependency-free fallback for /page-image)."""
+    source = request.args.get("source", "")
+    if source not in list_sources():
+        return "not found", 404
+    path = os.path.join(BASE_DIR, "data", source)
+    if not os.path.exists(path):
+        return "not found", 404
+    return send_file(path, mimetype="application/pdf")
+
+
 @app.route("/ask", methods=["POST"])
 def ask_gemini():
     if is_rate_limited(client_ip()):
@@ -187,7 +323,7 @@ def ask_gemini():
     data = request.get_json(silent=True) or {}
 
     prompt = data.get("prompt", "").strip()
-    model = data.get("model", "gemini-3.5-flash-lite").strip()
+    model = data.get("model", DEFAULT_MODEL).strip()
 
     if not prompt:
         return jsonify({"error": "Prompt cannot be empty"}), 400
@@ -229,7 +365,17 @@ def ask_gemini():
         ),
     )
 
-    return jsonify({"response": response.text})
+    text = response.text
+    if files and looks_like_image_error(text):
+        return jsonify({
+            "response": (
+                f"The selected model ({model}) could not read the attached image. "
+                "Choose a multimodal Gemini model in Settings (for example gemini-3.6-flash or "
+                "gemini-3.8-flash) and send again."
+            )
+        })
+
+    return jsonify({"response": text})
 
 
 @app.route("/ask-docs", methods=["POST"])
@@ -248,7 +394,7 @@ def ask_docs():
 
     style = data.get("style", "auto")
     custom = data.get("custom", "")
-    model = str(data.get("model", "gemini-3.5-flash-lite")).strip()
+    model = str(data.get("model", DEFAULT_MODEL)).strip()
 
     if model not in ALLOWED_MODELS:
         return jsonify({"error_type": "invalid_model", "error": "Please select a valid AI model in Settings."}), 400
@@ -258,9 +404,44 @@ def ask_docs():
     if source and source not in list_sources():
         source = None
 
+    files = data.get("files", []) or []
+
     history = clean_history(data.get("history"))
 
-    plan = plan_request(prompt, style, history)
+    # Understand the uploaded files (e.g. a screenshot of a question bank) into a
+    # clean, self-contained question before planning and retrieval. The answer
+    # itself stays grounded in the course PDFs.
+    effective_prompt = prompt
+    upload_queries = None
+    usable_files = files
+    image_note = ""
+    if files:
+        understanding = interpret_uploads(prompt, files, model)
+        image_error = understanding.get("image_error")
+        if image_error:
+            # Do not send the attachment again during generation; inform the student.
+            usable_files = []
+            if image_error == "image":
+                image_note = (
+                    f"\n\nNote: the selected model ({model}) cannot read images, so the attached "
+                    f"file(s) were not read. Choose a multimodal Gemini model in Settings to use "
+                    f"pasted screenshots or question-bank photos."
+                )
+            else:
+                image_note = (
+                    f"\n\nNote: the attached file(s) could not be read in time, so only your typed "
+                    f"message was used. Please retry or attach a smaller file."
+                )
+        else:
+            effective_prompt = understanding.get("question") or prompt
+            upload_queries = understanding.get("retrieval_queries")
+            print(f"[uploads] understood question: {effective_prompt}", flush=True)
+
+    plan = plan_request(effective_prompt, style, history)
+
+    if upload_queries:
+        merged = list(dict.fromkeys(upload_queries + (plan.get("retrieval_queries") or [])))[:3]
+        plan["retrieval_queries"] = merged
 
     print(f"[plan] {plan}", flush=True)
 
@@ -297,16 +478,50 @@ def ask_docs():
         flush=True,
     )
 
-    text, hits = answer_routed(prompt, plan, custom, source, history, model)
+    text, hits = answer_routed(effective_prompt, plan, custom, source, history, model, files=usable_files)
+
+    if image_note:
+        text = text + image_note
 
     pages = sorted({
         f"{h['source']} p.{h['page']}"
         for h in hits
     })
 
+# Select at most ONE individually cropped, indexed diagram for this answer.
+    # Any visual-retrieval failure must never interrupt the text answer, so the
+    # whole selection is guarded and simply yields no diagram on error.
+    diagram = None
+    try:
+        # Use a dedicated visual reranking model, independent of the user's
+        # answer-model selection.  Fall back to the env-specified model; if
+        # that is unset or text-only, rerank is simply skipped and the
+        # validated ranking is used as-is.
+        visual_rerank_model = os.getenv("VISUAL_RERANK_MODEL")
+        diagram = select_diagram(
+            effective_prompt,
+            source=source,
+            topics=plan.get("topics"),
+            # Pass explicit source restrictions from the route planner so that
+            # visual retrieval respects unit/Pdf filters the student gave.
+            explicit_sources=plan.get("explicit_sources"),
+        )
+        if diagram:
+            print(
+                f"[visual] selected diagram {diagram['id']} "
+                f"({diagram['source']} p.{diagram['page']})",
+                flush=True,
+            )
+        else:
+            print("[visual] no diagram selected", flush=True)
+    except Exception as exc:
+        print(f"[visual] selection error: {type(exc).__name__}: {exc}", flush=True)
+        diagram = None
+
     return jsonify({
         "response": text,
         "sources": pages,
+        "diagram": diagram,
         "plan": {
             k: plan[k]
             for k in ("intent", "topics", "style", "routed")

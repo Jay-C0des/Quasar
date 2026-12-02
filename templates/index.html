@@ -184,7 +184,7 @@
             min-width: 0;
             border-radius: 16px;
             padding: 0.75rem 1rem;
-            line-height: 1.65;
+            line-height: 1.95;
             overflow-wrap: break-word;
             word-break: normal;
             hyphens: none;
@@ -306,8 +306,60 @@
 
         .md .source-line strong { color: inherit; font-weight: 700; }
 
-        .md sup { font-size: 0.78em; vertical-align: super; line-height: 0; }
-        .md sub { font-size: 0.78em; vertical-align: sub; line-height: 0; }
+        /* ---------- Selected diagram (single cropped visual) ---------- */
+        .diagram-preview {
+            margin-top: 0.6rem;
+            max-width: 760px;
+        }
+        .diagram-preview .diagram-label {
+            margin-bottom: 0.4rem;
+        }
+        .diagram-frame {
+            display: block;
+            width: fit-content;
+            max-width: 100%;
+            border: 1px solid var(--border-strong);
+            border-radius: 12px;
+            overflow: hidden;
+            background: var(--code-bg);
+            line-height: 0;
+            text-decoration: none;
+        }
+        .diagram-frame:hover { border-color: var(--accent-color); }
+        .diagram-image {
+            display: block;
+            width: auto;
+            height: auto;
+            max-width: min(760px, 100%);
+            max-height: 650px;
+            object-fit: contain;
+            border: 0;
+            background: var(--code-bg);
+        }
+        .diagram-caption {
+            margin-top: 0.4rem;
+            font-size: 0.8rem;
+            color: var(--muted-color);
+            font-style: italic;
+            overflow-wrap: break-word;
+        }
+        .diagram-caption a { color: var(--accent-color); }
+        .diagram-error {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            padding: 0.6rem 0.8rem;
+            border: 1px dashed var(--border-strong);
+            border-radius: 12px;
+            background: var(--panel-alt);
+            color: var(--muted-color);
+            font-size: 0.8rem;
+            line-height: 1.4;
+        }
+        .diagram-error a { color: var(--accent-color); }
+
+        .md sup { font-size: 0.72em; vertical-align: super; line-height: 0; margin-left: 0.05em; margin-right: 0.05em; }
+        .md sub { font-size: 0.72em; vertical-align: sub; line-height: 0; margin-left: 0.05em; margin-right: 0.05em; }
 
         .msg-meta {
             margin-top: 0.75rem;
@@ -969,7 +1021,7 @@
 
         <footer class="composer-wrap">
             <div class="composer" id="composer">
-                <div id="ragNote">⚠️ Attachments are only used in Plain Gemini mode. Course notes mode ignores them.</div>
+                <div id="ragNote">📎 Attachments are read to understand your question (e.g. a question-bank screenshot); the answer stays grounded in the course PDFs.</div>
                 <div id="fileMessages" role="alert"></div>
 
                 <div id="fileHeader" class="file-header" style="display:none">
@@ -983,7 +1035,7 @@
 
                 <div class="composer-row">
                     <button type="button" class="icon-btn" id="addFilesBtn" title="Attach files" aria-label="Attach files">+</button>
-                    <span class="hint">Enter to send · Shift+Enter for a new line · PNG, JPG or PDF, <span id="limitText"></span></span>
+                    <span class="hint">Enter to send · Shift+Enter for a new line · Paste or drop images · PNG, JPG or PDF, <span id="limitText"></span></span>
                     <button type="button" class="send-btn" id="sendBtn">Send</button>
                 </div>
 
@@ -1572,6 +1624,77 @@ function buildMeta(m) {
         meta.appendChild(line);
     }
 
+    // Render at most ONE individually cropped, indexed diagram. There is no
+    // iframe/PDF-viewer fallback: if the image cannot load, a clean error
+    // placeholder is shown and the original PDF link is preserved.
+    if (info.diagram && info.diagram.id) {
+        const diagram = info.diagram;
+
+        const wrap = document.createElement("div");
+        wrap.className = "diagram-preview";
+
+        const label = document.createElement("div");
+        label.className = "meta-line diagram-label";
+        label.textContent = "Diagram:";
+        wrap.appendChild(label);
+
+        const pdfHref = `/pdf?source=${encodeURIComponent(diagram.source)}#page=${diagram.page}`;
+
+        const frame = document.createElement("a");
+        frame.className = "diagram-frame";
+        frame.href = pdfHref;
+        frame.target = "_blank";
+        frame.rel = "noopener";
+        frame.title = `${diagram.source} p.${diagram.page}`;
+
+        const image = document.createElement("img");
+        image.className = "diagram-image";
+        image.loading = "lazy";
+        image.alt = diagram.description || `${diagram.source}, page ${diagram.page}`;
+        image.src = diagram.url;
+
+        // If the cropped image cannot be loaded, replace it with a clean error
+        // placeholder (never an embedded PDF viewer).
+        image.addEventListener("error", () => {
+            const placeholder = document.createElement("div");
+            placeholder.className = "diagram-error";
+
+            const message = document.createElement("span");
+            message.textContent = "The diagram image could not be loaded.";
+
+            const link = document.createElement("a");
+            link.href = pdfHref;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.textContent = `Open the original PDF (${diagram.source}, p.${diagram.page})`;
+
+            placeholder.append(message, link);
+            frame.replaceWith(placeholder);
+        });
+
+        frame.appendChild(image);
+        wrap.appendChild(frame);
+
+        const caption = document.createElement("div");
+        caption.className = "diagram-caption";
+
+        const captionText = document.createElement("span");
+        captionText.textContent =
+            `${diagram.source} · p.${diagram.page}` +
+            (diagram.description ? ` · ${diagram.description}` : "");
+
+        const openLink = document.createElement("a");
+        openLink.href = pdfHref;
+        openLink.target = "_blank";
+        openLink.rel = "noopener";
+        openLink.textContent = " Open original PDF";
+
+        caption.append(captionText, openLink);
+        wrap.appendChild(caption);
+
+        meta.appendChild(wrap);
+    }
+
     return meta;
 }
 
@@ -2049,6 +2172,34 @@ $("prompt").addEventListener("keydown", (e) => {
     }
 });
 
+// Allow pasting images/files (e.g. a screenshot) straight into the composer.
+// Pasted files go through addFiles(), so the existing type, size and count
+// restrictions still apply.
+$("prompt").addEventListener("paste", (e) => {
+    const clip = e.clipboardData;
+    if (!clip) return;
+
+    const pasted = [];
+
+    if (clip.items && clip.items.length) {
+        for (const item of clip.items) {
+            if (item.kind === "file") {
+                const file = item.getAsFile();
+                if (file) pasted.push(file);
+            }
+        }
+    }
+
+    if (!pasted.length && clip.files && clip.files.length) {
+        pasted.push(...clip.files);
+    }
+
+    if (pasted.length) {
+        e.preventDefault();
+        addFiles(pasted);
+    }
+});
+
 $("sendBtn").addEventListener("click", send);
 
 // Turn provider, proxy and network failures into a useful recovery message.
@@ -2155,6 +2306,9 @@ async function send() {
     const history = buildHistory(chat);
     const filesToSend = selectedFiles.slice();
 
+    // Clear the composer (including pasted files) as soon as the message is sent.
+    clearAllFiles();
+
     chat.messages.push({
         role: "user",
         text,
@@ -2231,12 +2385,10 @@ async function send() {
             meta: {
                 label: mode === "/ask-docs" ? `course notes · ${model}` : model,
                 plan: data.plan || null,
-                sources: data.sources || []
+                sources: data.sources || [],
+                diagram: data.diagram || null
             }
         };
-
-        // Clear only after a successful response. On failure, keep attachments for retry.
-        if (filesToSend.length) clearAllFiles();
 
     } catch (error) {
         const friendly = friendlyRequestFailure(error);

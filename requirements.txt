@@ -7,3 +7,4 @@ pymupdf
 rapidocr-onnxruntime
 numpy
 groq
+pydantic

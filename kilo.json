@@ -1,0 +1,16 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "provider": {
+    "kilo": {
+      "models": {
+        "kilo-auto/free": {
+          "name": "Kilo Auto (Free)",
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          }
+        }
+      }
+    }
+  }
+}
