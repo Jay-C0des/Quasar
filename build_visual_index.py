@@ -33,6 +33,8 @@ import json
 import os
 import sys
 import time
+import shutil
+import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
@@ -41,8 +43,10 @@ from extract_visuals import detect_visuals_with_ai, VisualElement
 from step4_retrieve import EMBED_MODEL
 from visual_index import (
     BASE_DIR,
+    CROP_STAGING_DIR,
     DEFAULT_ZOOM,
     IMAGES_DIR,
+    VISUAL_INDEX_DIR,
     build_diagram_metadata,
     commit_visual_index,
     compute_fingerprint,
@@ -217,7 +221,7 @@ def process_pdf(
     model: str,
     zoom: float,
     fingerprint: str,
-    staging_dir: Optional[str] = None,
+    crop_images_dir: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], List[List[float]]]:
     """Detect, crop, describe and embed every diagram in one PDF.
 
@@ -225,10 +229,9 @@ def process_pdf(
     vectors aligned with ``diagrams``. Raises on unrecoverable failure so the
     caller can abort the whole build rather than commit a partial index.
 
-    If ``staging_dir`` is provided, newly generated crops are written there
-    instead of directly into the live ``IMAGES_DIR``.  The caller (``build_index``)
-    is responsible for moving validated crops into the live index after a
-    successful commit.
+    If ``crop_images_dir`` is provided, newly generated crops are written
+    directly into that directory. The caller owns this directory and removes
+    it only after ``commit_visual_index`` succeeds.
     """
     import pymupdf
 
@@ -259,9 +262,10 @@ def process_pdf(
             )
             image_name = f"{diagram_id}.png"
 
-            # Determine output path: staging directory if provided, else live dir.
-            if staging_dir:
-                out_path = os.path.join(staging_dir, image_name)
+            # The crop directory directly contains image files. Transaction
+            # staging is managed separately by visual_index.commit_visual_index.
+            if crop_images_dir:
+                out_path = os.path.join(crop_images_dir, image_name)
             else:
                 out_path = os.path.join(IMAGES_DIR, image_name)
 
@@ -336,12 +340,15 @@ def _existing_by_source(index: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
 
 
 def build_index(args: argparse.Namespace) -> int:
-    pdf_files = sorted(glob.glob(os.path.join(DATA_DIR, "*.pdf")))
-    if not pdf_files:
+    all_pdf_files = sorted(glob.glob(os.path.join(DATA_DIR, "*.pdf")))
+    if not all_pdf_files:
         print(f"No PDFs found in {DATA_DIR}/", file=sys.stderr)
         return 1
 
-    available_sources = {os.path.basename(p) for p in pdf_files}
+    # Keep the complete source inventory separate from the processing subset.
+    # This is essential for --source updates to preserve unrelated units.
+    available_sources = {os.path.basename(p) for p in all_pdf_files}
+    pdf_files = list(all_pdf_files)
 
     if args.source:
         wanted = args.source
@@ -416,8 +423,9 @@ def build_index(args: argparse.Namespace) -> int:
     new_fingerprints: Dict[str, str] = {}
     processed_sources: List[str] = []
 
-    # Index all sources that exist in the current data directory.
-    pdf_sources = {os.path.basename(p): p for p in pdf_files}
+    # Index all sources that exist in the current data directory, not merely
+    # the filtered subset being processed by --source.
+    pdf_sources = {os.path.basename(p): p for p in all_pdf_files}
 
     # Step 1: Seed the new index with existing entries for sources that are
     # present in data/ but NOT being actively rebuilt in this run.
@@ -431,6 +439,13 @@ def build_index(args: argparse.Namespace) -> int:
                 new_rows.extend(bucket["rows"])
                 new_fingerprints[source] = existing_fingerprints.get(source, "")
                 processed_sources.append(source)
+
+    # Each run gets an isolated crop directory. Commit staging is created and
+    # cleaned independently by visual_index.py, so it can never erase crops.
+    os.makedirs(CROP_STAGING_DIR, exist_ok=True)
+    crop_run_dir = tempfile.mkdtemp(prefix="run_", dir=CROP_STAGING_DIR)
+    crop_images_dir = os.path.join(crop_run_dir, "images")
+    os.makedirs(crop_images_dir, exist_ok=True)
 
     # Step 2: Process each PDF in the plan, overwriting/replacing as needed.
     for path, source, action in plan:
@@ -447,7 +462,7 @@ def build_index(args: argparse.Namespace) -> int:
         fingerprint = compute_fingerprint(path)
         diagrams, vectors = process_pdf(
             path, source, args.model, args.zoom, fingerprint,
-            staging_dir=os.path.join(VISUAL_INDEX_DIR, ".staging", "images")
+            crop_images_dir=crop_images_dir,
         )
         if not diagrams:
             print(
@@ -492,12 +507,19 @@ def build_index(args: argparse.Namespace) -> int:
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
-    staging_basedir = os.path.join(VISUAL_INDEX_DIR, ".staging")
-    ok, message = commit_visual_index(new_diagrams, embeddings_matrix, manifest, staging_dir=staging_basedir)
+    ok, message = commit_visual_index(
+        new_diagrams,
+        embeddings_matrix,
+        manifest,
+        crop_images_dir=crop_images_dir,
+    )
     if not ok:
         print(f"[error] commit failed: {message}", file=sys.stderr)
+        print(f"[debug] crop files retained at: {crop_images_dir}", file=sys.stderr)
         return 1
 
+    # Crops are removed only after the persistent commit reports success.
+    shutil.rmtree(crop_run_dir, ignore_errors=True)
     print(f"\nVisual index ready: {message}")
     for source in sorted(processed_sources):
         count = sum(1 for d in new_diagrams if d.get("source") == source)

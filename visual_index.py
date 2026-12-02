@@ -45,7 +45,14 @@ IMAGES_DIR = os.path.join(VISUAL_INDEX_DIR, "images")
 META_PATH = os.path.join(VISUAL_INDEX_DIR, "visual_meta.json")
 EMBEDDINGS_PATH = os.path.join(VISUAL_INDEX_DIR, "embeddings.npy")
 MANIFEST_PATH = os.path.join(VISUAL_INDEX_DIR, "manifest.json")
-STAGING_DIR = os.path.join(VISUAL_INDEX_DIR, ".staging")
+# Crops and commit transactions must never share a directory: the commit
+# routine is allowed to recreate its own transaction directory, but it must
+# never delete images that process_pdf() has just generated.
+CROP_STAGING_DIR = os.path.join(VISUAL_INDEX_DIR, ".crop_staging")
+COMMIT_STAGING_DIR = os.path.join(VISUAL_INDEX_DIR, ".commit_staging")
+_DEFAULT_COMMIT_STAGING_DIR = os.path.join(BASE_DIR, "visual_index", ".commit_staging")
+# Backwards-compatible alias for older local tooling and existing tests.
+STAGING_DIR = COMMIT_STAGING_DIR
 BACKUP_PREFIX = ".backup_"
 
 # --- Cropping / validation limits -----------------------------------------
@@ -377,157 +384,279 @@ def validate_index_structure(diagrams: List[Dict[str, Any]], embeddings: Any) ->
     return problems
 
 
-def _find_image_path(image_name: str, staging_dir: Optional[str]) -> Optional[str]:
-    """Return the first existing path for *image_name*: staging dir, then live IMAGES_DIR."""
-    if staging_dir:
-        p = os.path.join(staging_dir, "images", image_name)
-        if os.path.isfile(p):
-            return p
-    p = os.path.join(IMAGES_DIR, image_name)
-    if os.path.isfile(p):
-        return p
+def _find_image_path(image_name: str, crop_images_dir: Optional[str]) -> Optional[str]:
+    """Find an image in the direct crop-images directory, then the live index.
+
+    ``crop_images_dir`` is the directory that directly contains PNG files. It
+    is deliberately NOT a staging root; appending another ``images`` segment
+    here was the source of the previous ``images/images`` path bug.
+    """
+    if not image_name or os.path.basename(image_name) != image_name:
+        return None
+    if crop_images_dir:
+        candidate = os.path.join(crop_images_dir, image_name)
+        if os.path.isfile(candidate) and os.path.getsize(candidate) > 0:
+            return candidate
+    live_candidate = os.path.join(IMAGES_DIR, image_name)
+    if os.path.isfile(live_candidate) and os.path.getsize(live_candidate) > 0:
+        return live_candidate
     return None
+
+
+def _get_commit_staging_dir() -> str:
+    """Resolve the transaction root while respecting legacy test overrides."""
+    if os.path.abspath(COMMIT_STAGING_DIR) != os.path.abspath(_DEFAULT_COMMIT_STAGING_DIR):
+        return COMMIT_STAGING_DIR
+    if os.path.abspath(STAGING_DIR) != os.path.abspath(_DEFAULT_COMMIT_STAGING_DIR):
+        # Older tests/tools patched STAGING_DIR directly. Honour that override.
+        return STAGING_DIR
+    return os.path.join(VISUAL_INDEX_DIR, ".commit_staging")
+
+
+def _restore_previous_index(
+    backup_dir: Optional[str],
+    previous_files: Dict[str, bool],
+    previous_images: bool,
+) -> List[str]:
+    """Restore the pre-commit state. Return any restoration errors."""
+    errors: List[str] = []
+    os.makedirs(VISUAL_INDEX_DIR, exist_ok=True)
+
+    for filename, existed_before in previous_files.items():
+        destination = os.path.join(VISUAL_INDEX_DIR, filename)
+        if existed_before:
+            source = os.path.join(backup_dir or "", filename)
+            if not backup_dir or not os.path.isfile(source):
+                errors.append(f"backup missing {filename}")
+                continue
+            restore_path = destination + ".restore_tmp"
+            try:
+                shutil.copy2(source, restore_path)
+                os.replace(restore_path, destination)
+            except Exception as exc:  # pragma: no cover - defensive recovery path
+                errors.append(f"could not restore {filename}: {exc}")
+                try:
+                    if os.path.exists(restore_path):
+                        os.remove(restore_path)
+                except OSError:
+                    pass
+        else:
+            try:
+                if os.path.exists(destination):
+                    os.remove(destination)
+            except Exception as exc:  # pragma: no cover - defensive recovery path
+                errors.append(f"could not remove newly-created {filename}: {exc}")
+
+    if previous_images:
+        backup_images = os.path.join(backup_dir or "", "images")
+        if not backup_dir or not os.path.isdir(backup_images):
+            errors.append("backup missing images/")
+        else:
+            restore_images = os.path.join(
+                VISUAL_INDEX_DIR, f".images_restore_{os.getpid()}_{time.time_ns()}"
+            )
+            try:
+                shutil.copytree(backup_images, restore_images)
+                if os.path.isdir(IMAGES_DIR):
+                    shutil.rmtree(IMAGES_DIR)
+                elif os.path.exists(IMAGES_DIR):
+                    os.remove(IMAGES_DIR)
+                os.replace(restore_images, IMAGES_DIR)
+            except Exception as exc:  # pragma: no cover - defensive recovery path
+                errors.append(f"could not restore images/: {exc}")
+                try:
+                    if os.path.isdir(restore_images):
+                        shutil.rmtree(restore_images)
+                except OSError:
+                    pass
+    else:
+        try:
+            if os.path.isdir(IMAGES_DIR):
+                shutil.rmtree(IMAGES_DIR)
+            elif os.path.exists(IMAGES_DIR):
+                os.remove(IMAGES_DIR)
+        except Exception as exc:  # pragma: no cover - defensive recovery path
+            errors.append(f"could not remove newly-created images/: {exc}")
+
+    return errors
 
 
 def commit_visual_index(
     diagrams: List[Dict[str, Any]],
     embeddings: Any,
     manifest: Dict[str, Any],
+    crop_images_dir: Optional[str] = None,
+    *,
     staging_dir: Optional[str] = None,
 ) -> Tuple[bool, str]:
-    """Atomically replace the on-disk index after staging and validation.
+    """Validate and install a complete visual-index generation.
 
-    Images are first looked up in a staging directory (where ``process_pdf()``
-    placed them), then fall back to the live ``IMAGES_DIR`` for backwards
-    compatibility with re‑indexing existing content.  The previous index is
-    preserved verbatim before replacement; if the commit fails the original
-    index is restored.
+    ``crop_images_dir`` points directly to the directory containing newly
+    generated crop files. Existing, unchanged images are resolved from the
+    live ``IMAGES_DIR``. Transaction staging lives separately under
+    ``COMMIT_STAGING_DIR`` and is never allowed to delete crop staging.
 
-    Returns ``(ok, message)``.
+    A timestamped backup is retained. If installation fails after the live
+    index has been touched, the prior files and images are restored from it.
     """
+    # Backwards compatibility for older local callers that supplied the crop
+    # staging ROOT as ``staging_dir``. New callers must pass the direct folder
+    # of PNG files through ``crop_images_dir``.
+    if staging_dir is not None:
+        if crop_images_dir is not None:
+            return False, "pass crop_images_dir or legacy staging_dir, not both"
+        legacy_images = os.path.join(staging_dir, "images")
+        crop_images_dir = legacy_images if os.path.isdir(legacy_images) else staging_dir
+
     if not diagrams:
         return False, "refusing to write an empty index (no diagrams)"
 
-    os.makedirs(VISUAL_INDEX_DIR, exist_ok=True)
-    os.makedirs(IMAGES_DIR, exist_ok=True)
+    if not isinstance(manifest, dict):
+        return False, "manifest must be a dictionary"
+    if manifest.get("diagrams") not in (None, len(diagrams)):
+        return False, "manifest diagram count does not match metadata"
 
-    # ------------------------------------------------------------------
-    # Determine where the diagram images actually live.
-    # Priority 1: a dedicated staging directory (process_pdf() writes here).
-    # Priority 2: the live IMAGES_DIR (re‑indexing existing content).
-    # ------------------------------------------------------------------
-    img_staging: Optional[str] = None
-    if staging_dir:
-        p = os.path.join(staging_dir, "images")
-        if os.path.isdir(p):
-            img_staging = p
-
-    if img_staging is None:
-        img_staging = IMAGES_DIR
-
-    # Fresh staging directory for the new generation.
-    if os.path.exists(STAGING_DIR):
-        shutil.rmtree(STAGING_DIR, ignore_errors=True)
-    staging_images = os.path.join(STAGING_DIR, "images")
-    os.makedirs(staging_images, exist_ok=True)
-
-    # Copy every referenced image into the new staging directory.
-    for diagram in diagrams:
-        name = diagram.get("image")
-        if not name:
-            return False, f"diagram {diagram.get('id')} has no image; aborting commit"
-        src = _find_image_path(name, img_staging)
-        if src is None:
-            return False, f"image {name} not found in staging or live images dir; aborting commit"
-        shutil.copy2(src, os.path.join(staging_images, name))
-
-    # Write staged metadata + embeddings.
-    with open(os.path.join(STAGING_DIR, "visual_meta.json"), "w", encoding="utf-8") as handle:
-        json.dump(diagrams, handle, ensure_ascii=False)
-
-    if embeddings is not None:
-        try:
-            import numpy as np
-
-            np.save(os.path.join(STAGING_DIR, "embeddings.npy"), np.asarray(embeddings, dtype=np.float32))
-        except Exception as exc:
-            return False, f"could not write staged embeddings: {exc}"
-
-    with open(os.path.join(STAGING_DIR, "manifest.json"), "w", encoding="utf-8") as handle:
-        json.dump(manifest, handle, ensure_ascii=False, indent=2)
-
-    # Validate the staged copy using the staging images directory view.
-    staged_problems = _validate_staged(staging_images, diagrams, embeddings)
-    if staged_problems:
-        shutil.rmtree(STAGING_DIR, ignore_errors=True)
-        return False, "staged index failed validation: " + "; ".join(staged_problems[:8])
-
-    # Validate the embedding matrix: row count, finiteness, non-zero norm.
-    if embeddings is not None:
-        import numpy as np
-
-        emb_matrix = np.asarray(embeddings, dtype=np.float32)
-        if len(emb_matrix) != len(diagrams):
-            return False, f"embedding rows ({len(emb_matrix)}) != diagrams ({len(diagrams)}); aborting commit"
-        if emb_matrix.ndim != 2:
-            return False, "embedding matrix is not 2-dimensional"
-        for i, row in enumerate(emb_matrix):
-            if not np.all(np.isfinite(row)):
-                return False, f"embedding row {i} contains non-finite values"
-            if np.linalg.norm(row) == 0:
-                return False, f"embedding row {i} is a zero vector"
-
-    # Back up the current good index (if any) before replacing it.
-    # If the backup cannot be created, abort the commit so the previous
-    # working index is never lost.
-    if index_exists():
-        backup_dir = os.path.join(
-            VISUAL_INDEX_DIR, f"{BACKUP_PREFIX}{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
-        )
-        try:
-            os.makedirs(backup_dir, exist_ok=True)
-            for name in ("visual_meta.json", "manifest.json", "embeddings.npy"):
-                src = os.path.join(VISUAL_INDEX_DIR, name)
-                if os.path.exists(src):
-                    shutil.copy2(src, os.path.join(backup_dir, name))
-            if os.path.isdir(IMAGES_DIR):
-                shutil.copytree(IMAGES_DIR, os.path.join(backup_dir, "images"), dirs_exist_ok=True)
-        except Exception as exc:
-            return False, f"backup failed; aborting commit to preserve previous index: {exc}"
-
-    # Replace live images + metadata with the validated staged copies.
-    # Keep the previous images directory alive until the new one is fully
-    # in place, then remove it.  This prevents the live index from becoming
-    # inconsistent if an error occurs partway through the replacement.
     try:
-        # Move new crops from staging into the live images directory.
-        for name in os.listdir(staging_images):
-            src = os.path.join(staging_images, name)
-            dst = os.path.join(IMAGES_DIR, name)
-            if os.path.exists(dst):
-                os.remove(dst)
-            shutil.move(src, dst)
+        import numpy as np
+    except ImportError as exc:  # pragma: no cover - numpy is a project dependency
+        return False, f"NumPy is required to commit the visual index: {exc}"
 
-        # Remove any live images that are no longer referenced by the new index.
-        referenced = {diagram.get("image") for diagram in diagrams if diagram.get("image")}
-        for name in os.listdir(IMAGES_DIR):
-            if name not in referenced:
-                os.remove(os.path.join(IMAGES_DIR, name))
+    embedding_matrix = None
+    if embeddings is not None:
+        try:
+            embedding_matrix = np.asarray(embeddings, dtype=np.float32)
+        except Exception as exc:
+            return False, f"could not convert embeddings to float32: {exc}"
+        if embedding_matrix.ndim != 2:
+            return False, "embedding matrix is not 2-dimensional"
+        if embedding_matrix.shape[0] != len(diagrams):
+            return False, (
+                f"embedding rows ({embedding_matrix.shape[0]}) != "
+                f"diagrams ({len(diagrams)}); aborting commit"
+            )
+        if not np.all(np.isfinite(embedding_matrix)):
+            return False, "embedding matrix contains non-finite values"
+        if np.any(np.linalg.norm(embedding_matrix, axis=1) == 0):
+            return False, "embedding matrix contains a zero vector"
 
-        # Move staged metadata + embeddings into place.
-        for name in ("visual_meta.json", "manifest.json", "embeddings.npy"):
-            staged = os.path.join(STAGING_DIR, name)
-            if os.path.exists(staged):
-                shutil.move(staged, os.path.join(VISUAL_INDEX_DIR, name))
+    os.makedirs(VISUAL_INDEX_DIR, exist_ok=True)
+    commit_staging_root = _get_commit_staging_dir()
+    os.makedirs(commit_staging_root, exist_ok=True)
+
+    # Allocate a unique transaction directory. Never remove CROP_STAGING_DIR
+    # or the caller-provided crop_images_dir while preparing this transaction.
+    transaction_dir = os.path.join(
+        commit_staging_root, f"txn_{os.getpid()}_{time.time_ns()}"
+    )
+    staging_images = os.path.join(transaction_dir, "images")
+    os.makedirs(staging_images, exist_ok=False)
+
+    transaction_ready = False
+    backup_dir: Optional[str] = None
+    installed_started = False
+    rollback_succeeded = False
+    metadata_names = ("visual_meta.json", "manifest.json", "embeddings.npy")
+    previous_files = {
+        name: os.path.isfile(os.path.join(VISUAL_INDEX_DIR, name))
+        for name in metadata_names
+    }
+    previous_images = os.path.isdir(IMAGES_DIR)
+    had_previous_state = any(previous_files.values()) or previous_images
+
+    try:
+        # Stage every referenced image from crop staging or the existing live
+        # image directory. This supports single-PDF updates that retain images
+        # from all other indexed PDFs.
+        for position, diagram in enumerate(diagrams):
+            if not isinstance(diagram, dict):
+                return False, f"diagram entry {position} is not an object"
+            name = diagram.get("image")
+            if not name or os.path.basename(str(name)) != str(name):
+                return False, f"diagram {diagram.get('id', position)} has an invalid image filename"
+            source_path = _find_image_path(str(name), crop_images_dir)
+            if source_path is None:
+                return False, (
+                    f"image {name} not found in crop staging "
+                    f"({crop_images_dir}) or live images dir"
+                )
+            shutil.copy2(source_path, os.path.join(staging_images, str(name)))
+
+        staged_meta = os.path.join(transaction_dir, "visual_meta.json")
+        staged_manifest = os.path.join(transaction_dir, "manifest.json")
+        with open(staged_meta, "w", encoding="utf-8") as handle:
+            json.dump(diagrams, handle, ensure_ascii=False)
+        with open(staged_manifest, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, ensure_ascii=False, indent=2)
+        if embedding_matrix is not None:
+            np.save(os.path.join(transaction_dir, "embeddings.npy"), embedding_matrix)
+
+        staged_problems = _validate_staged(staging_images, diagrams, embedding_matrix)
+        if staged_problems:
+            return False, "staged index failed validation: " + "; ".join(staged_problems[:8])
+
+        # Back up every existing component before touching the live index.
+        if had_previous_state:
+            backup_dir = os.path.join(
+                VISUAL_INDEX_DIR,
+                f"{BACKUP_PREFIX}{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}_{time.time_ns()}"
+            )
+            os.makedirs(backup_dir, exist_ok=False)
+            for name, existed in previous_files.items():
+                if existed:
+                    shutil.copy2(
+                        os.path.join(VISUAL_INDEX_DIR, name),
+                        os.path.join(backup_dir, name),
+                    )
+            if previous_images:
+                shutil.copytree(IMAGES_DIR, os.path.join(backup_dir, "images"))
+
+        # Install the new images as a directory swap, then replace metadata.
+        # If any step fails, _restore_previous_index() reinstates the backup.
+        installed_started = True
+        previous_images_in_txn = os.path.join(transaction_dir, "previous_images")
+        if os.path.isdir(IMAGES_DIR):
+            os.replace(IMAGES_DIR, previous_images_in_txn)
+        elif os.path.exists(IMAGES_DIR):
+            os.remove(IMAGES_DIR)
+        os.replace(staging_images, IMAGES_DIR)
+
+        for name in metadata_names:
+            staged_file = os.path.join(transaction_dir, name)
+            live_file = os.path.join(VISUAL_INDEX_DIR, name)
+            if os.path.isfile(staged_file):
+                os.replace(staged_file, live_file)
+            elif os.path.exists(live_file):
+                os.remove(live_file)
+
+        # Verify the installed generation against its live paths before
+        # reporting success.
+        live_problems = validate_index_structure(diagrams, embedding_matrix)
+        if live_problems:
+            raise RuntimeError(
+                "installed index failed validation: " + "; ".join(live_problems[:8])
+            )
+        transaction_ready = True
+        return True, f"committed {len(diagrams)} diagram(s)"
+
     except Exception as exc:
-        # If anything goes wrong during the replacement, the previous index
-        # is still intact because we never deleted it until the new index was
-        # fully positioned.  Return failure so the caller can retry or alert.
-        return False, f"could not replace index: {exc}"
+        if installed_started:
+            restore_errors = _restore_previous_index(
+                backup_dir, previous_files, previous_images
+            )
+            if restore_errors:
+                return False, (
+                    f"commit failed: {exc}; rollback also reported: "
+                    + "; ".join(restore_errors)
+                    + (f"; backup retained at {backup_dir}" if backup_dir else "")
+                )
+            rollback_succeeded = True
+        return False, f"could not commit visual index: {exc}"
     finally:
-        shutil.rmtree(STAGING_DIR, ignore_errors=True)
-
-    return True, f"committed {len(diagrams)} diagram(s)"
+        # Do not delete the crop directory here. The builder owns it and only
+        # removes it after this function returns success. Keep transaction data
+        # when rollback itself fails so the failure can be diagnosed.
+        if transaction_ready or not installed_started or rollback_succeeded:
+            shutil.rmtree(transaction_dir, ignore_errors=True)
 
 
 def _validate_staged(staging_images: str, diagrams: List[Dict[str, Any]], embeddings: Any) -> List[str]:
