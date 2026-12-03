@@ -548,8 +548,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--model",
-        default="gemini-3.6-flash",
-        help="Gemini model for visual detection (default: gemini-3.6-flash).",
+        default="gemini-3.8-flash",
+        help="Gemini model for visual detection (default: gemini-3.8-flash).",
     )
     parser.add_argument(
         "--zoom",

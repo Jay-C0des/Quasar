@@ -1,0 +1,11 @@
+{
+  "embed_model": "gemini-embedding-2",
+  "diagrams": 17,
+  "sources": [
+    "Unit4_Quantum_Computing.pdf"
+  ],
+  "fingerprints": {
+    "Unit4_Quantum_Computing.pdf": "36b26ef8ab7a91b4d248ee8d659b72ad73aaae1ccbbe7843457e865a333c3afb"
+  },
+  "built_at": "2026-12-03T00:13:46Z"
+}

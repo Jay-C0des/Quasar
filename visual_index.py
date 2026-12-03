@@ -68,6 +68,12 @@ MAX_CROP_PIXELS = 6000        # reject absurdly large renders
 MIN_CROP_BYTES = 1200         # reject near-empty PNG/JPEG files
 # Render zoom: high enough to keep scientific labels readable.
 DEFAULT_ZOOM = 3.0
+# Extra whitespace around Gemini's detected box keeps edge labels and symbols
+# from being clipped. Values use the same 0-1000 normalized page coordinate
+# system as Gemini's box_2d output. A modest vertical margin is intentional: it
+# protects labels such as |0> and |1> that often sit just outside the sphere.
+CROP_PADDING_X = 12
+CROP_PADDING_Y = 20
 
 # Known text-only Gemini models that must never receive image rerank requests.
 # The lite models in ALLOWED_MODELS are text-only; the flash models are
@@ -145,8 +151,28 @@ def validate_box(box_2d: Any, page: Any) -> Tuple[bool, str, Optional[List[int]]
     return True, "ok", clean
 
 
+def expand_normalized_box(
+    box_2d: List[int],
+    pad_x: int = CROP_PADDING_X,
+    pad_y: int = CROP_PADDING_Y,
+) -> List[int]:
+    """Expand a normalized [ymin, xmin, ymax, xmax] box with page-safe padding.
+
+    The result is clamped to the page's 0-1000 coordinate range. Padding is
+    intentionally applied after validating Gemini's original detection, so a
+    slightly expanded crop is not rejected as an oversized detection.
+    """
+    ymin, xmin, ymax, xmax = box_2d
+    return [
+        max(0, ymin - pad_y),
+        max(0, xmin - pad_x),
+        min(1000, ymax + pad_y),
+        min(1000, xmax + pad_x),
+    ]
+
+
 def normalized_box_to_rect(box_2d: List[int], page: Any):
-    """Convert a validated normalized box to a PyMuPDF ``Rect``."""
+    """Convert a normalized box to a PyMuPDF ``Rect``."""
     import pymupdf  # local import so the module is importable without PyMuPDF
 
     ymin, xmin, ymax, xmax = box_2d
@@ -187,7 +213,10 @@ def crop_and_validate(
     if not ok:
         raise ValueError(reason)
 
-    clip = normalized_box_to_rect(clean, page)
+    # Gemini's boxes are often tight around the visible object. Expand them a
+    # little before rendering so labels at the top/bottom or sides are retained.
+    padded_box = expand_normalized_box(clean)
+    clip = normalized_box_to_rect(padded_box, page)
     if clip.is_empty or clip.width <= 0 or clip.height <= 0:
         raise ValueError("crop rectangle is empty")
 
@@ -222,7 +251,7 @@ def crop_and_validate(
         "width": int(pix.width),
         "height": int(pix.height),
         "bytes": int(size_bytes),
-        "box_2d": clean,
+        "box_2d": padded_box,
         "zoom": float(effective_zoom),
     }
 

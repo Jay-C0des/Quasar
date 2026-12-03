@@ -1,0 +1,15 @@
+{
+  "embed_model": "gemini-embedding-2",
+  "diagrams": 87,
+  "sources": [
+    "Unit1_Semiconductor.pdf",
+    "Unit2_Laser_Fibre Optics.pdf",
+    "Unit4_Quantum_Computing.pdf"
+  ],
+  "fingerprints": {
+    "Unit1_Semiconductor.pdf": "617e82e2ace014a0a1faed2c9a160bb2b51438069d2e15531b8778956d8bf128",
+    "Unit4_Quantum_Computing.pdf": "36b26ef8ab7a91b4d248ee8d659b72ad73aaae1ccbbe7843457e865a333c3afb",
+    "Unit2_Laser_Fibre Optics.pdf": "395bf544ac6f851bdc1921c7b06164ed946acb0ff17b6d5d8cffdcc2ea73ab62"
+  },
+  "built_at": "2026-12-03T01:00:04Z"
+}
