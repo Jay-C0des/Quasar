@@ -77,12 +77,48 @@ def _load_index():
         meta_path = os.path.join(BASE_DIR, "index", "meta.json")
         manifest_path = os.path.join(BASE_DIR, "index", "manifest.json")
 
-        meta = json.load(open(meta_path, encoding="utf-8"))
+        try:
+            with open(meta_path, encoding="utf-8") as f:
+                meta = json.load(f)
+        except FileNotFoundError:
+            meta = None
+            print(
+                "[index] CRITICAL: meta.json not found at " + meta_path,
+                flush=True,
+            )
+        except json.JSONDecodeError as exc:
+            meta = None
+            print(
+                f"[index] CRITICAL: meta.json is malformed at {meta_path}: {exc}",
+                flush=True,
+            )
+        except Exception as exc:
+            meta = None
+            print(
+                f"[index] CRITICAL: failed to load meta.json at {meta_path}: {type(exc).__name__}: {exc}",
+                flush=True,
+            )
+
+        if meta is None or not isinstance(meta, list) or len(meta) == 0:
+            _state["meta"] = None
+            _state["vecs"] = None
+            _state["manifest"] = {}
+            return _state["vecs"], _state["meta"]
 
         if os.path.exists(vec_path):
-            vecs = np.load(vec_path).astype(np.float32)
-            if len(vecs) != len(meta):
-                print(f"[index] vector/meta mismatch ({len(vecs)} vs {len(meta)}), ignoring vectors", flush=True)
+            try:
+                vecs = np.load(vec_path).astype(np.float32)
+                if len(vecs) != len(meta):
+                    print(
+                        f"[index] vector/meta mismatch ({len(vecs)} vs {len(meta)}), ignoring vectors",
+                        flush=True,
+                    )
+                    vecs = None
+            except Exception as exc:
+                print(
+                    f"[index] CRITICAL: failed to load embeddings.npy: {type(exc).__name__}: {exc}",
+                    flush=True,
+                )
                 vecs = None
         else:
             vecs = None
@@ -90,7 +126,8 @@ def _load_index():
         manifest = {}
         if os.path.exists(manifest_path):
             try:
-                manifest = json.load(open(manifest_path, encoding="utf-8"))
+                with open(manifest_path, encoding="utf-8") as f:
+                    manifest = json.load(f)
             except Exception:
                 manifest = {}
 
@@ -104,8 +141,11 @@ def _load_index():
             vecs = None
 
         if vecs is not None:
-            norms = np.linalg.norm(vecs, axis=1, keepdims=True)
-            vecs = vecs / np.maximum(norms, 1e-12)
+            try:
+                norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+                vecs = vecs / np.maximum(norms, 1e-12)
+            except Exception:
+                vecs = None
 
         _state["meta"] = meta
         _state["vecs"] = vecs

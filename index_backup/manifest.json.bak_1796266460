@@ -1,0 +1,14 @@
+{
+  "embed_model": "gemini-embedding-2",
+  "chunks": 371,
+  "dimensions": 3072,
+  "sources": [
+    "Unit1_Semiconductor.pdf",
+    "Unit2_Laser_Fibre Optics.pdf",
+    "Unit3_Quantum_Mechanics.pdf",
+    "Unit4_Quantum_Computing.pdf",
+    "Unit5_Superconductivity&Magnetism.pdf",
+    "Unit6_Nanotechnology.pdf"
+  ],
+  "built_at": "2026-12-01T01:48:47Z"
+}

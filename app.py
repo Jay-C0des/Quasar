@@ -4,6 +4,7 @@ import time
 import base64
 import mimetypes
 import traceback
+import json
 from collections import defaultdict
 
 from dotenv import load_dotenv
@@ -109,9 +110,121 @@ def clean_history(raw):
 
     return cleaned
 
+def _validate_index():
+    """Validate the text-index assets and return status dict.
+    Never exposes API keys, env vars or filesystem paths in its output."""
+    
+    status = {
+        "text_index": "unavailable",
+        "text_chunks": 0,
+        "embedding_dimensions": None,
+        "embed_model": None,
+        "sources": [],
+        "visual_index": "unavailable",
+        "visual_diagram_count": 0,
+    }
+
+    meta = None
+    vecs = None
+    manifest = {}
+
+    meta_path = os.path.join(BASE_DIR, "index", "meta.json")
+    vec_path = os.path.join(BASE_DIR, "index", "embeddings.npy")
+    manifest_path = os.path.join(BASE_DIR, "index", "manifest.json")
+
+    # Check meta.json
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path, encoding="utf-8") as f:
+                meta = json.load(f)
+            if isinstance(meta, list) and len(meta) > 0:
+                valid = True
+                for i, entry in enumerate(meta):
+                    if not isinstance(entry, dict):
+                        valid = False
+                        break
+                    if "text" not in entry or "source" not in entry or "page" not in entry:
+                        valid = False
+                        break
+                if valid:
+                    status["text_index"] = "ok"
+                    status["text_chunks"] = len(meta)
+                else:
+                    status["text_index"] = "corrupt:invalid_entry"
+            else:
+                status["text_index"] = "corrupt:not_list_or_empty"
+        except json.JSONDecodeError:
+            status["text_index"] = "corrupt:invalid_json"
+        except Exception as exc:
+            status["text_index"] = "error:" + type(exc).__name__
+    else:
+        status["text_index"] = "missing"
+
+    # Check embeddings.npy and manifest consistency
+    if meta is not None and isinstance(meta, list) and len(meta) > 0:
+        if os.path.exists(vec_path):
+            try:
+                import numpy as np
+                vecs = np.load(vec_path).astype(np.float32)
+                if vecs.shape[0] == len(meta):
+                    status["embedding_dimensions"] = vecs.shape[1] if vecs.ndim == 2 else None
+                else:
+                    status["embedding_dimensions"] = "mismatch:" + str(vecs.shape[0]) + "vs" + str(len(meta))
+            except Exception:
+                status["embedding_dimensions"] = "load_failed"
+                vecs = None
+        else:
+            status["embedding_dimensions"] = "file_missing"
+
+        if os.path.exists(manifest_path):
+            try:
+                with open(manifest_path, encoding="utf-8") as f:
+                    manifest = json.load(f)
+                if "embed_model" in manifest:
+                    status["embed_model"] = manifest["embed_model"]
+                if "dimensions" in manifest:
+                    if vecs is not None and vecs.shape[1] == manifest["dimensions"]:
+                        pass
+                    elif vecs is not None:
+                        status["embedding_dimensions"] = "mismatch:" + str(vecs.shape[1]) + "vs" + str(manifest["dimensions"])
+                    elif not status.get("embedding_dimensions", "").startswith("mismatch"):
+                        status["embedding_dimensions"] = "dimensions_unknown"
+            except Exception:
+                manifest = {}
+        if "sources" in manifest and isinstance(manifest["sources"], list):
+            status["sources"] = manifest["sources"]
+
+    # Visual-index validation
+    visual_meta = None
+    visual_manifest = {}
+    visual_meta_path = os.path.join(BASE_DIR, "visual_index", "visual_meta.json")
+    visual_manifest_path = os.path.join(BASE_DIR, "visual_index", "manifest.json")
+
+    if os.path.exists(visual_meta_path):
+        try:
+            with open(visual_meta_path, encoding="utf-8") as f:
+                visual_meta = json.load(f)
+            if isinstance(visual_meta, list):
+                status["visual_index"] = "ok"
+                status["visual_diagram_count"] = len(visual_meta)
+        except Exception:
+            status["visual_index"] = "corrupt"
+
+    if os.path.exists(visual_manifest_path):
+        try:
+            with open(visual_manifest_path, encoding="utf-8") as f:
+                visual_manifest = json.load(f)
+            if "diagrams" in visual_manifest:
+                if status["visual_diagram_count"] == 0 and isinstance(visual_meta, list):
+                    status["visual_diagram_count"] = len(visual_meta)
+        except Exception:
+            pass
+
+    return status
 
 def _safe_error_payload(error):
-    """Convert provider/server errors into user-friendly messages without raw codes."""
+    """Convert provider/server errors into user-friendly messages, distinguishing
+    between missing assets, API failures, retrieval errors, and generation errors."""
     stage = getattr(error, "stage", None)
     original = getattr(error, "original", error)
     detail = str(original).lower()
@@ -139,38 +252,68 @@ def _safe_error_payload(error):
         or "too many requests" in detail
     )
 
+    # Distinguish retrieval vs generation errors
     if stage == "retrieval":
         if is_timeout:
             return 504, {
                 "error_type": "retrieval_timeout",
                 "retryable": True,
-                "error": "Quasar could not finish searching the course notes in time. Try Course Notes again shortly. Changing the Gemini answer model may not fix a document-search delay. For an immediate general explanation, switch to Plain Gemini; it will not use your PDFs."
+                "error": "Quasar could not finish searching the course notes in time.                          Try Course Notes again shortly. Changing the answer model                          may not fix a document-search delay. For immediate general                          explanation, switch to Plain Gemini."
             }
+        if is_busy:
+            return 503, {
+                "error_type": "retrieval_unavailable",
+                "retryable": True,
+                "error": "Quasar could not access the course search service.                          Please retry Course Notes shortly, or switch to Plain Gemini                          for a general explanation that is not based on your PDFs."
+            }
+        # Default retrieval error
         return 503, {
-            "error_type": "retrieval_unavailable",
+            "error_type": "retrieval_error",
             "retryable": True,
-            "error": "Quasar could not access the course search service. Please retry Course Notes shortly, or switch to Plain Gemini for a general explanation that is not based on your PDFs."
+            "error": "Quasar could not access the course search service.                      Please retry Course Notes shortly."
         }
 
+    if stage == "generation":
+        if is_timeout:
+            return 504, {
+                "error_type": "generation_timeout",
+                "retryable": True,
+                "error": "The selected AI model took too long to respond.                          Open Settings, choose a different model, and press Send to retry.                          You can also switch to Plain Gemini for a general answer."
+            }
+        if is_busy:
+            return 503, {
+                "error_type": "model_busy",
+                "retryable": True,
+                "error": "This AI service is temporarily busy. Open Settings, choose a                          different model, and press Send to retry. You can also switch to                          Plain Gemini for a general answer that is not based on your PDFs."
+            }
+        return 500, {
+            "error_type": "generation_error",
+            "retryable": True,
+            "error": "Quasar could not complete this request. Please try again, choose a                      different model in Settings, or switch to Plain Gemini for a general answer."
+        }
+
+    # Default: unknown stage
     if is_timeout:
         return 504, {
-            "error_type": "generation_timeout",
+            "error_type": "request_timeout",
             "retryable": True,
-            "error": "The selected AI model took too long to respond. Open Settings, choose a different model, and press Send to retry. You can also switch to Plain Gemini for a general answer; that mode will not use your course PDFs."
+            "error": "The request timed out. Please try again."
         }
-
     if is_busy:
-        return 503 if code != 429 else 429, {
-            "error_type": "model_busy",
+        return 503, {
+            "error_type": "service_busy",
             "retryable": True,
-            "error": "This AI service is temporarily busy. Open Settings, choose a different model, and press Send to retry. You can also switch to Plain Gemini for a general answer; that mode will not use your course PDFs."
+            "error": "This service is temporarily busy. Please try again."
         }
-
     return 500, {
         "error_type": "request_failed",
         "retryable": True,
-        "error": "Quasar could not complete this request. Please try again, choose a different model in Settings, or switch to Plain Gemini for a general answer."
+        "error": "Quasar could not complete this request. Please try again."
     }
+
+
+# Startup validation runs at module import
+index_status = _validate_index()
 
 
 @app.errorhandler(Exception)
@@ -195,6 +338,38 @@ def home():
 @app.route("/sources")
 def sources():
     return jsonify({"sources": list_sources()})
+
+
+@app.route("/healthz")
+def healthz():
+    """Lightweight health check reporting application and index status.
+    Never exposes API keys, environment variables or filesystem paths."""
+    # Re-read current index status (in case it changed)
+    current_status = _validate_index()
+
+    # Build response - never expose secrets or raw paths
+    response = {
+        "status": "ok" if current_status["text_index"] == "ok" else "degraded",
+        "text_index": current_status["text_index"],
+        "text_chunks": current_status["text_chunks"],
+        "embedding": {
+            "model": current_status["embed_model"],
+            "dimensions": current_status["embedding_dimensions"],
+        },
+        "sources": current_status["sources"],
+        "visual_index": current_status["visual_index"],
+        "visual_diagram_count": current_status["visual_diagram_count"],
+    }
+
+    # Determine HTTP status code
+    if current_status["text_index"] == "missing":
+        return jsonify(response), 503
+    elif current_status["text_index"] in ("corrupt:invalid_json", "corrupt:not_list_or_empty", "corrupt:invalid_entry"):
+        return jsonify(response), 500
+    elif current_status["text_index"] == "unavailable" and current_status["visual_index"] == "unavailable":
+        return jsonify(response), 503
+    else:
+        return jsonify(response), 200
 
 
 _page_image_cache = {}
