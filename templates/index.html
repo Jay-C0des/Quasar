@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta name="quasar-build" content="{{ build_id }}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Quasar - EPH</title>
@@ -2243,7 +2244,7 @@ function friendlyRequestFailure(error) {
         };
     }
 
-    if (/failed to fetch|networkerror|network request failed/.test(detail)) {
+    if (/load failed|failed to fetch|networkerror|network request failed|connection reset|connection timeout|request aborted|offline/.test(detail)) {
         return {
             warning: true,
             text: "Quasar could not reach its server. Check your internet connection and try again. Your question and attachments have been kept."
@@ -2349,7 +2350,7 @@ async function send() {
 
         const response = await fetch(mode, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", "X-Client-Build": (document.querySelector("meta[name=quasar-build]")?.content || "dev") },
             body: JSON.stringify({
                 prompt: text,
                 model,

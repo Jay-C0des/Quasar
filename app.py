@@ -8,7 +8,7 @@ import json
 from collections import defaultdict
 
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, jsonify, send_file
+from flask import Flask, render_template, request, jsonify, send_file, g, make_response
 from google import genai
 from google.genai import types
 from werkzeug.exceptions import HTTPException
@@ -26,6 +26,10 @@ from visual_index import get_diagram, resolve_diagram_image_path
 app = Flask(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# Build ID from Render's git commit or local fallback
+BUILD_ID = os.getenv("RENDER_GIT_COMMIT", "dev")[:12]
+RELEASE_ID = os.getenv("RENDER_GIT_COMMIT", "dev")
 
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
@@ -50,16 +54,19 @@ DISPLAY_INSTRUCTIONS = """For scientific, mathematical, and tabular answers:
 HISTORY_MAX_ITEMS = 6      # how many recent messages of a chat the server will use
 HISTORY_MAX_CHARS = 1500   # per message
 
-RATE_LIMIT = 5
-WINDOW = 60
+# Rate limit config (configurable via environment)
+RATE_LIMIT = int(os.getenv("RATE_LIMIT", "5"))
+WINDOW = int(os.getenv("RATE_WINDOW", "60"))
+REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "120"))
 request_log = defaultdict(list)
 
 
 def client_ip():
+    # Render provides client IP via X-Forwarded-For
     forwarded = request.headers.get("X-Forwarded-For", "")
     if forwarded:
         return forwarded.split(",")[0].strip()
-    return request.remote_addr
+    return request.remote_addr or "unknown"
 
 
 def _is_image_unsupported(exc):
@@ -327,17 +334,83 @@ def handle_error(e):
 
     traceback.print_exc()
     status, payload = _safe_error_payload(e)
+    payload["request_id"] = getattr(g, "request_id", None)
     return jsonify(payload), status
+
+
+
+import uuid
+
+
+def _set_no_cache_headers(response):
+    """Set explicit no-cache headers on a response."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+
+
+def _generate_request_id():
+    """Generate a unique request ID for diagnostics."""
+    return str(uuid.uuid4())
+
+
+def _get_client_build():
+    """Get the client build ID from X-Client-Build header."""
+    return request.headers.get("X-Client-Build", "unknown")
+
+
+@app.before_request
+def before_request_handler():
+    """Set up request diagnostics before each request."""
+    import time as _time
+    g.request_id = _generate_request_id()
+    g.request_start_time = _time.time()
+
+
+@app.after_request
+def add_request_diagnostics(response):
+    """Add request ID and cache-control headers to all responses."""
+    # Set request ID
+    req_id = getattr(g, "request_id", None)
+    if req_id:
+        response.headers["X-Request-ID"] = req_id
+
+    # Set no-cache headers on all responses
+    _set_no_cache_headers(response)
+
+    # Log request diagnostics
+    import time as _time
+    start_time = getattr(g, "request_start_time", None)
+    duration_ms = int((_time.time() - start_time) * 1000) if start_time else 0
+
+    log_parts = [
+        f"[request] id={req_id}",
+        f"method={request.method}",
+        f"path={request.path}",
+        f"status={response.status_code}",
+        f"duration_ms={duration_ms}",
+        f"ua={request.headers.get('User-Agent', 'unknown')[:100]}",
+        f"client_build={_get_client_build()}",
+    ]
+
+    # Only log if not a static asset
+    if not request.path.startswith('/static/'):
+        print(" ".join(log_parts), flush=True)
+
+    return response
 
 
 @app.route("/")
 def home():
-    return render_template("index.html", models=ALLOWED_MODELS)
+    response = make_response(render_template("index.html", models=ALLOWED_MODELS, build_id=BUILD_ID))
+    _set_no_cache_headers(response)
+    return response
 
 
 @app.route("/sources")
 def sources():
-    return jsonify({"sources": list_sources()})
+    return jsonify({"sources": list_sources(), "request_id": getattr(g, "request_id", None)})
 
 
 @app.route("/healthz")
@@ -369,7 +442,8 @@ def healthz():
     elif current_status["text_index"] == "unavailable" and current_status["visual_index"] == "unavailable":
         return jsonify(response), 503
     else:
-        return jsonify(response), 200
+        response["request_id"] = getattr(g, "request_id", None)
+    return jsonify(response), 200
 
 
 _page_image_cache = {}
@@ -492,7 +566,8 @@ def pdf_file():
 def ask_gemini():
     if is_rate_limited(client_ip()):
         return jsonify({
-            "error": f"Rate limit hit. Max {RATE_LIMIT} requests per minute."
+            "error": f"Rate limit hit. Max {RATE_LIMIT} requests per minute.",
+            "request_id": getattr(g, "request_id", None),
         }), 429
 
     data = request.get_json(silent=True) or {}
@@ -501,10 +576,10 @@ def ask_gemini():
     model = data.get("model", DEFAULT_MODEL).strip()
 
     if not prompt:
-        return jsonify({"error": "Prompt cannot be empty"}), 400
+        return jsonify({"error": "Prompt cannot be empty", "request_id": getattr(g, "request_id", None)}), 400
 
     if model not in ALLOWED_MODELS:
-        return jsonify({"error": "Invalid model selected"}), 400
+        return jsonify({"error": "Invalid model selected", "request_id": getattr(g, "request_id", None)}), 400
 
     files = data.get("files", [])
     history = clean_history(data.get("history"))
@@ -550,14 +625,15 @@ def ask_gemini():
             )
         })
 
-    return jsonify({"response": text})
+    return jsonify({"response": text, "request_id": getattr(g, "request_id", None)})
 
 
 @app.route("/ask-docs", methods=["POST"])
 def ask_docs():
     if is_rate_limited(client_ip()):
         return jsonify({
-            "error": f"Rate limit hit. Max {RATE_LIMIT} requests per minute."
+            "error": f"Rate limit hit. Max {RATE_LIMIT} requests per minute.",
+            "request_id": getattr(g, "request_id", None),
         }), 429
 
     data = request.get_json(silent=True) or {}
@@ -565,7 +641,7 @@ def ask_docs():
     prompt = data.get("prompt", "").strip()
 
     if not prompt:
-        return jsonify({"error": "Prompt cannot be empty"}), 400
+        return jsonify({"error": "Prompt cannot be empty", "request_id": getattr(g, "request_id", None)}), 400
 
     style = data.get("style", "auto")
     custom = data.get("custom", "")
@@ -706,6 +782,20 @@ def ask_docs():
         "explicit_sources": plan.get("explicit_sources", []),
         "unit_only_request": bool(plan.get("unit_only_request")),
         "model": model,
+        "request_id": getattr(g, "request_id", None),
+    })
+
+
+
+@app.route("/version")
+def version():
+    """Return application build ID and release identifier.
+    Never exposes API keys, secrets or filesystem paths."""
+    return jsonify({
+        "build_id": BUILD_ID,
+        "release_id": RELEASE_ID,
+        "status": "ok",
+        "request_id": getattr(g, "request_id", None),
     })
 
 
