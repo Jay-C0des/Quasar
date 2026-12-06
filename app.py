@@ -8,18 +8,27 @@ import json
 from collections import defaultdict
 
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, jsonify, send_file, g, make_response
+from flask import Flask, render_template, request, jsonify, send_file, g, make_response, has_app_context
 from google import genai
 from google.genai import types
 from werkzeug.exceptions import HTTPException
 
 from step2_chunk import pymupdf
+from model_registry import (
+    allowed_model_ids,
+    default_model_id,
+    is_valid_model,
+    normalize_thinking_level,
+    supports_thinking,
+    ui_model_groups,
+    registry_for_frontend,
+)
 
 load_dotenv()
 
 from step3_route import plan_request
 from step4_retrieve import list_sources
-from step5_generate import answer_routed, interpret_uploads, looks_like_image_error
+from step5_generate import answer_routed, interpret_uploads, looks_like_image_error, response_text_or_raise
 from visual_search import select_diagram
 from visual_index import get_diagram, resolve_diagram_image_path
 
@@ -33,14 +42,11 @@ RELEASE_ID = os.getenv("RENDER_GIT_COMMIT", "dev")
 
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
-ALLOWED_MODELS = [
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-    "gemini-3.6-flash",
-    "gemini-3.8-flash",
-]
+# Model lists are derived from the centralized registry (model_registry.py) so
+# the backend is always the source of truth and no duplicate list can drift.
+ALLOWED_MODELS = allowed_model_ids()
 
-DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_MODEL = default_model_id()
 
 DISPLAY_INSTRUCTIONS = """For scientific, mathematical, and tabular answers:
 - Use real Unicode Greek letters and mathematical symbols wherever available, such as Φ, φ, λ, μ, α, β, θ, π, Ω, Δ and ×.
@@ -259,6 +265,66 @@ def _safe_error_payload(error):
         or "too many requests" in detail
     )
 
+    # Model-specific configuration / access failures.  These must never trigger
+    # a silent model switch: identify the selected model and ask the student to
+    # choose another one manually.  ``g.selected_model`` is set by the routes.
+    selected_model = getattr(g, "selected_model", None) if has_app_context() else None
+    is_invalid_config = code == 400 or "invalid_argument" in detail or "invalid model" in detail
+    is_access_denied = (
+        code == 403
+        or "permission denied" in detail
+        or "permissiondenied" in detail
+        or "forbidden" in detail
+        or "does not have access" in detail
+    )
+    is_model_missing = code == 404 or "model not found" in detail or "not_found" in detail
+    if selected_model and (is_invalid_config or is_access_denied or is_model_missing):
+        if is_access_denied:
+            return 403, {
+                "error_type": "model_access_denied",
+                "retryable": False,
+                "error": (
+                    f"The selected model ({selected_model}) is not available to this "
+                    "API key. Open Settings and choose a different model, then send again."
+                ),
+            }
+        if is_model_missing:
+            return 404, {
+                "error_type": "model_not_found",
+                "retryable": False,
+                "error": (
+                    f"The selected model ({selected_model}) could not be found. It may "
+                    "have been retired or is not available in this region. Open Settings "
+                    "and choose a different model."
+                ),
+            }
+        return 400, {
+            "error_type": "invalid_model_configuration",
+            "retryable": False,
+            "error": (
+                f"The selected model ({selected_model}) rejected the request "
+                "configuration. Open Settings and choose a different model or thinking "
+                "level, then send again."
+            ),
+        }
+
+    # The model ran but produced no user-visible text (e.g. Gemini 4 thinking
+    # consumed the whole output budget).  Return an actionable error instead of
+    # HTTP 200 with an empty answer; never switch models silently.
+    if getattr(original, "empty_response", False):
+        empty_model = getattr(original, "model", None) or selected_model
+        finish_reason = getattr(original, "finish_reason", None)
+        return 502, {
+            "error_type": "empty_response",
+            "retryable": True,
+            "error": (
+                f"The selected model ({empty_model}) returned no visible answer"
+                + (f" (finish reason: {finish_reason})" if finish_reason else "")
+                + ". Its reasoning likely used the entire output budget. Open Settings "
+                "and choose a different model or a lower thinking level, then send again."
+            ),
+        }
+
     # Distinguish retrieval vs generation errors
     if stage == "retrieval":
         if is_timeout:
@@ -403,7 +469,14 @@ def add_request_diagnostics(response):
 
 @app.route("/")
 def home():
-    response = make_response(render_template("index.html", models=ALLOWED_MODELS, build_id=BUILD_ID))
+    response = make_response(render_template(
+        "index.html",
+        models=ALLOWED_MODELS,
+        model_groups=ui_model_groups(),
+        model_registry_json=registry_for_frontend(),
+        default_model=DEFAULT_MODEL,
+        build_id=BUILD_ID,
+    ))
     _set_no_cache_headers(response)
     return response
 
@@ -578,8 +651,14 @@ def ask_gemini():
     if not prompt:
         return jsonify({"error": "Prompt cannot be empty", "request_id": getattr(g, "request_id", None)}), 400
 
-    if model not in ALLOWED_MODELS:
+    if not is_valid_model(model):
         return jsonify({"error": "Invalid model selected", "request_id": getattr(g, "request_id", None)}), 400
+
+    # Remember the selection so error handling can name the model the student
+    # actually chose (never silently substituted).
+    g.selected_model = model
+    thinking_level = normalize_thinking_level(model, data.get("thinking_level"))
+    print(f"[ask] model={model} thinking={thinking_level} files={len(data.get('files', []))}", flush=True)
 
     files = data.get("files", [])
     history = clean_history(data.get("history"))
@@ -603,29 +682,33 @@ def ask_gemini():
 
     contents.append(types.Content(role="user", parts=parts))
 
+    config_kwargs = {
+        "system_instruction": DISPLAY_INSTRUCTIONS,
+        "http_options": types.HttpOptions(
+            timeout=90000,
+            retry_options=types.HttpRetryOptions(attempts=2)
+        ),
+    }
+    if supports_thinking(model) and thinking_level:
+        config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=thinking_level)
+
     response = client.models.generate_content(
         model=model,
         contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=DISPLAY_INSTRUCTIONS,
-            http_options=types.HttpOptions(
-                timeout=90000,
-                retry_options=types.HttpRetryOptions(attempts=2)
-            ),
-        ),
+        config=types.GenerateContentConfig(**config_kwargs),
     )
 
-    text = response.text
+    text = response_text_or_raise(response, model)
     if files and looks_like_image_error(text):
         return jsonify({
             "response": (
                 f"The selected model ({model}) could not read the attached image. "
-                "Choose a multimodal Gemini model in Settings (for example gemini-3.6-flash or "
-                "gemini-3.8-flash) and send again."
+                "Choose a multimodal Gemini model in Settings (for example gemini-4-hydrogen or "
+                "gemini-3.6-flash) and send again."
             )
         })
 
-    return jsonify({"response": text, "request_id": getattr(g, "request_id", None)})
+    return jsonify({"response": text, "model": model, "request_id": getattr(g, "request_id", None)})
 
 
 @app.route("/ask-docs", methods=["POST"])
@@ -647,8 +730,16 @@ def ask_docs():
     custom = data.get("custom", "")
     model = str(data.get("model", DEFAULT_MODEL)).strip()
 
-    if model not in ALLOWED_MODELS:
+    if not is_valid_model(model):
         return jsonify({"error_type": "invalid_model", "error": "Please select a valid AI model in Settings."}), 400
+
+    g.selected_model = model
+    thinking_level = normalize_thinking_level(model, data.get("thinking_level"))
+    print(
+        f"[request] model={model} thinking={thinking_level} "
+        f"scope={data.get('source') or 'all documents'} style={style}",
+        flush=True,
+    )
 
     source = data.get("source") or None
 
@@ -667,7 +758,7 @@ def ask_docs():
     usable_files = files
     image_note = ""
     if files:
-        understanding = interpret_uploads(prompt, files, model)
+        understanding = interpret_uploads(prompt, files, model, thinking_level=thinking_level)
         image_error = understanding.get("image_error")
         if image_error:
             # Do not send the attachment again during generation; inform the student.
@@ -729,7 +820,10 @@ def ask_docs():
         flush=True,
     )
 
-    text, hits = answer_routed(effective_prompt, plan, custom, source, history, model, files=usable_files)
+    text, hits = answer_routed(
+        effective_prompt, plan, custom, source, history, model,
+        files=usable_files, thinking_level=thinking_level,
+    )
 
     if image_note:
         text = text + image_note
@@ -738,6 +832,10 @@ def ask_docs():
         f"{h['source']} p.{h['page']}"
         for h in hits
     })
+    # ``sources`` are the pages actually supplied to the model as context (the
+    # evidence the answer is grounded in); ``retrieved_pages`` is the same set
+    # before any answer-side filtering, kept distinct for diagnostics.
+    print(f"[citations] used_pages={pages}", flush=True)
 
 # Select at most ONE individually cropped, indexed diagram for this answer.
     # Any visual-retrieval failure must never interrupt the text answer, so the
@@ -772,6 +870,7 @@ def ask_docs():
     return jsonify({
         "response": text,
         "sources": pages,
+        "retrieved_pages": pages,
         "diagram": diagram,
         "plan": {
             k: plan[k]

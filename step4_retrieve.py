@@ -25,6 +25,101 @@ UNIT_SAMPLE_EXPANDED = 56
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 RRF_K = 60
 
+# Document-level relevance gate.  A question about one unit must not pull in
+# chunks from unrelated units that merely share a few generic words.  After
+# fusion we keep only documents whose best dense similarity is close to the
+# top document (and above an absolute floor).  Recall is preserved by falling
+# back to the ungated ranking when the gate would remove everything.
+DOC_RELEVANCE_MARGIN = float(os.getenv("RETRIEVAL_DOC_MARGIN", "0.08"))
+DOC_MIN_ABS = float(os.getenv("RETRIEVAL_DOC_MIN", "0.15"))
+
+# Subject profiles used for subject-aware filtering.  This classifies the query
+# and each document into broad physics subjects so an off-topic document (e.g. a
+# laser unit for a diode question) is penalised even when it shares vocabulary
+# such as "p-n junction" or "diode".  It is a soft, content-derived prior, not a
+# hardcoded unit -> document map, so it generalises to new uploads.
+SUBJECT_TERMS = {
+    "semiconductor": [
+        "pn junction", "p-n junction", "junction", "zener", "diode", "doping",
+        "depletion", "avalanche", "forward bias", "reverse bias", "band gap",
+        "conduction band", "valence band", "carrier", "rectifier",
+    ],
+    "laser": [
+        "laser", "stimulated emission", "population inversion", "optical cavity",
+        "gain medium", "lasing", "threshold current", "coherence", "resonator",
+    ],
+    "fibre": [
+        "fibre", "fiber", "optical fibre", "total internal reflection",
+        "numerical aperture", "attenuation", "dispersion", "cladding", "core",
+    ],
+    "quantum": [
+        "quantum", "wave function", "superposition", "particle in a box",
+        "rigid box", "potential well", "quantised", "quantized", "energy level",
+        "uncertainty", "heisenberg", "de broglie", "wavelength", "photon",
+    ],
+    "quantum_computing": [
+        "qubit", "bloch sphere", "entanglement", "quantum computing",
+        "quantum gate", "quantum circuit", "superposition",
+    ],
+    "superconductivity": [
+        "superconduct", "meissner", "bcs", "critical temperature",
+        "zero resistance", "cooper pair", "type ii",
+    ],
+    "magnetism": [
+        "magnetic", "ferromagnetic", "diamagnetic", "paramagnetic",
+        "hysteresis", "permeability", "magnetic field",
+    ],
+    "nanotechnology": [
+        "nanoparticle", "nanomaterial", "nanoscale", "quantum dot",
+        "surface area to volume", "nanotech",
+    ],
+}
+
+def _term_present(term, low):
+    if " " in term or "-" in term:
+        return term in low
+    return re.search(r"\b" + re.escape(term) + r"\b", low) is not None
+
+
+def classify_subjects(text):
+    """Return ``{subject: score}`` for the broad physics subjects in ``text``."""
+    low = str(text or "").lower()
+    scores = {}
+    for subject, terms in SUBJECT_TERMS.items():
+        score = 0
+        for term in terms:
+            if _term_present(term, low):
+                score += 1
+        if score:
+            scores[subject] = score
+    return scores
+
+
+def _doc_subject_map(meta):
+    """Best-effort subject profile per source document.
+
+    Prefers the (descriptive) filename, which is the most reliable signal, and
+    falls back to the document's chunk text when the filename is uninformative.
+    Cached in ``_state`` alongside the index.
+    """
+    if "doc_subjects" in _state:
+        return _state["doc_subjects"]
+    grouped = {}
+    for item in meta:
+        grouped.setdefault(item.get("source", ""), []).append(item.get("text", ""))
+    doc_subjects = {}
+    for source, texts in grouped.items():
+        # Filenames use underscores/hyphens as separators; normalise them so
+        # word-boundary term matching works ("Unit2_Laser_Fibre" -> "laser").
+        by_name = classify_subjects(re.sub(r"[_\-]+", " ", source))
+        if by_name:
+            doc_subjects[source] = set(by_name)
+        else:
+            combined = " ".join(texts[:50])
+            doc_subjects[source] = set(classify_subjects(combined))
+    _state["doc_subjects"] = doc_subjects
+    return doc_subjects
+
 _state = {}
 _lexical = {}
 
@@ -309,6 +404,8 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
     per_query = per_topic if len(search_queries) > 1 else min(k * 3, 24)
 
     rankings = []
+    # Best dense similarity seen per document, used for the document-level gate.
+    source_best_dense = {}
 
     if vecs is not None:
         try:
@@ -324,6 +421,13 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
             if restrict is not None:
                 sims = np.where(restrict, sims, -1.0)
             top = np.argsort(-sims)[:per_query]
+            for i in top:
+                sim = float(sims[i])
+                if sim <= -0.5:
+                    continue
+                src = meta[int(i)].get("source", "")
+                if sim > source_best_dense.get(src, -1.0):
+                    source_best_dense[src] = sim
             rankings.append([(int(i), float(sims[i])) for i in top if sims[i] > -0.5])
 
     for query in search_queries:
@@ -339,10 +443,67 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
         rankings.append([(i, 0.0) for i in candidates[:max_chunks]])
 
     fused = _fuse(rankings)
+
+    # Document-level relevance gate: drop documents whose best dense match is
+    # clearly weaker than the top document, so a single-unit question does not
+    # drag in unrelated units.  Falls back to the ungated list if it would
+    # remove everything (never sacrifice recall to precision).
+    gated = fused
+    if source_best_dense:
+        top_score = max(source_best_dense.values())
+        cutoff = max(DOC_MIN_ABS, top_score - DOC_RELEVANCE_MARGIN)
+        kept_sources = {s for s, sc in source_best_dense.items() if sc >= cutoff}
+        filtered = [
+            (i, sc) for (i, sc) in fused
+            if meta[i].get("source", "") in kept_sources
+        ]
+        if filtered:
+            gated = filtered
+        print(
+            f"[retrieval] doc-gate top={top_score:.3f} cutoff={cutoff:.3f} "
+            f"kept={sorted(kept_sources)} dropped={sorted(set(source_best_dense) - kept_sources)}",
+            flush=True,
+        )
+
+    # Subject-aware chunk filter (second relevance check before context build).
+    # A chunk survives only if its document is on the query's subject, or it
+    # contains a strong, distinctive query term.  This removes off-topic
+    # documents that merely share generic or cross-subject vocabulary.
+    query_subjects = set()
+    for q in search_queries:
+        scores = classify_subjects(q)
+        if scores:
+            query_subjects.add(max(scores, key=scores.get))
+    if query_subjects and meta:
+        doc_subjects = _doc_subject_map(meta)
+        q_terms = {t for t, _w in _query_terms(" ".join(search_queries))}
+
+        def _keep(item):
+            text = item.get("text", "")
+            doc_subs = doc_subjects.get(item.get("source", ""), set())
+            # Off-topic document (subject disjoint from the query) is excluded
+            # outright; a shared word like "diode" in a laser unit is not enough.
+            if not (query_subjects & doc_subs):
+                return False
+            # On-topic document: require a subject or content match.
+            if query_subjects & set(classify_subjects(text)):
+                return True
+            return bool(q_terms & set(_tokenize(text)))
+
+        before = len(gated)
+        filtered = [(i, sc) for (i, sc) in gated if _keep(meta[i])]
+        if filtered:
+            gated = filtered
+        print(
+            f"[retrieval] subject-filter query_subjects={sorted(query_subjects)} "
+            f"before={before} after={len(gated)}",
+            flush=True,
+        )
+
     limit = max_chunks if len(search_queries) > 1 else k
 
     results = []
-    for index, score in fused[:limit]:
+    for index, score in gated[:limit]:
         item = meta[index]
         results.append({
             "text": item.get("text", ""),
@@ -350,6 +511,12 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
             "page": item.get("page", "?"),
             "score": round(score, 4),
         })
+    print(
+        f"[retrieval] query={str(question)[:60]!r} results={len(results)} "
+        f"sources={sorted({r['source'] for r in results})} "
+        f"pages={sorted({(r['source'], r['page']) for r in results})[:8]}",
+        flush=True,
+    )
     return results
 
 

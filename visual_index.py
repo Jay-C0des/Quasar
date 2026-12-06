@@ -76,13 +76,11 @@ CROP_PADDING_X = 12
 CROP_PADDING_Y = 20
 
 # Known text-only Gemini models that must never receive image rerank requests.
-# The lite models in ALLOWED_MODELS are text-only; the flash models are
-# multimodal. This list is a safety denylist; unknown models are treated as
-# potentially multimodal and the request is still guarded by try/except.
-TEXT_ONLY_MODELS = {
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-}
+# Derived from the centralized registry so a newly added text-only model is
+# covered automatically and a multimodal Gemini 4 model is never blocked.
+from model_registry import text_only_model_ids as _text_only_model_ids
+
+TEXT_ONLY_MODELS = set(_text_only_model_ids())
 
 
 # ---------------------------------------------------------------------------

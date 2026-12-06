@@ -389,7 +389,10 @@ def fallback_plan(ui_style, message="", history=None):
 
     queries = None
     previous = [h["text"] for h in history if h.get("role") == "user"]
-    if previous and len(message.split()) < 12:
+    # Only fold in the previous turn when THIS message is an actual follow-up
+    # ("it", "that", "harder", ...).  A short message on a new topic must not
+    # inherit the earlier topic, which previously caused stale context reuse.
+    if previous and len(message.split()) < 12 and FOLLOWUP_CUES_RE.search(message):
         queries = [(previous[-1][:150] + " " + message)[:200]]
     return {
         "intent": "answer",

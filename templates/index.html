@@ -926,19 +926,21 @@
                 <div id="modelBox">
                     <label class="form-label text-secondary mb-1">Model 🤖</label>
                     <select class="form-select" id="modelSelect">
-                        <option value="gemini-3.5-flash-lite" selected>
-                            gemini-3.5-flash-lite — Fastest, lightest. Best for simple Q&amp;A, translations, quick tasks.
-                        </option>
-                        <option value="gemini-3.1-flash-lite">
-                            gemini-3.1-flash-lite — Slightly older lite. Good for basic agentic tasks and data processing.
-                        </option>
-                        <option value="gemini-3.6-flash">
-                            gemini-3.6-flash — Balanced speed + smarts. Good for general use, multimodal tasks.
-                        </option>
-                        <option value="gemini-3.8-flash">
-                            gemini-3.8-flash — Most capable free model. Best for complex reasoning, coding, long tasks.
-                        </option>
+                        {% for group in model_groups %}
+                        <optgroup label="{{ group.family }}">
+                            {% for m in group.models %}
+                            <option value="{{ m.api_id }}"{% if m.api_id == default_model %} selected{% endif %}>
+                                {{ m.display_name }} — {{ m.description }}
+                            </option>
+                            {% endfor %}
+                        </optgroup>
+                        {% endfor %}
                     </select>
+                </div>
+
+                <div id="thinkingBox">
+                    <label class="form-label text-secondary mb-1">Thinking 🧠</label>
+                    <select class="form-select" id="thinkingSelect"></select>
                 </div>
 
                 <div id="styleBox" style="display:none">
@@ -1046,8 +1048,49 @@
     </main>
 </div>
 
+<script type="application/json" id="modelRegistryData">{{ model_registry_json | tojson }}</script>
 <script>
 const $ = (id) => document.getElementById(id);
+
+// Model registry is rendered from the backend (single source of truth); the
+// frontend only reads it to populate the thinking-level selector per model.
+const MODEL_REGISTRY = (() => {
+    try {
+        const el = document.getElementById("modelRegistryData");
+        const data = el ? JSON.parse(el.textContent || "[]") : [];
+        return Array.isArray(data) ? data : [];
+    } catch (e) { return []; }
+})();
+
+const THINKING_LABELS = {
+    MINIMAL: "Minimal (fastest)",
+    LOW: "Low",
+    MEDIUM: "Medium (balanced)",
+    HIGH: "High (deep)",
+    XHIGH: "Extra high (maximum)"
+};
+
+function modelSpec(apiId) {
+    return MODEL_REGISTRY.find(m => m.api_id === apiId) || null;
+}
+
+function populateThinkingLevels(preferred) {
+    const sel = $("thinkingSelect");
+    if (!sel) return;
+    const spec = modelSpec($("modelSelect").value);
+    const levels = (spec && spec.thinking_levels) || [];
+    const fallback = (spec && spec.default_thinking_level) || null;
+    sel.innerHTML = "";
+    for (const level of levels) {
+        const opt = document.createElement("option");
+        opt.value = level;
+        opt.textContent = THINKING_LABELS[level] || level;
+        sel.appendChild(opt);
+    }
+    const target = levels.includes(preferred) ? preferred : fallback;
+    if (target && levels.includes(target)) sel.value = target;
+    sel.disabled = levels.length === 0;
+}
 
 mermaid.initialize({ startOnLoad: false, theme: "dark" });
 marked.setOptions({ breaks: true });
@@ -1842,6 +1885,7 @@ function saveSettings() {
         mode: $("modeSelect").value,
         style: $("styleSelect").value,
         model: $("modelSelect").value,
+        thinking: $("thinkingSelect") ? $("thinkingSelect").value : null,
         source: $("sourceSelect").value,
         custom: $("customText").value,
         theme: document.body.dataset.theme || "dark",
@@ -1855,6 +1899,9 @@ function loadSettings() {
     setSelect($("modeSelect"), s.mode);
     setSelect($("styleSelect"), s.style);
     setSelect($("modelSelect"), s.model);
+    // Populate thinking levels for the (possibly restored) model, then apply
+    // the saved level when the model still supports it.
+    populateThinkingLevels(s.thinking);
     applyAppearance(s.theme || "dark", s.accent || "purple");
 
     if (typeof s.custom === "string") {
@@ -1891,10 +1938,17 @@ function updateSettingsUI() {
 
 ["modeSelect", "styleSelect", "modelSelect", "sourceSelect"].forEach(id =>
     $(id).addEventListener("change", () => {
+        if (id === "modelSelect") {
+            // Repopulate the thinking levels for the newly selected model before
+            // the settings are saved, so only supported levels are offered.
+            populateThinkingLevels(null);
+        }
         updateSettingsUI();
         saveSettings();
     })
 );
+
+$("thinkingSelect").addEventListener("change", saveSettings);
 
 $("customText").addEventListener("input", saveSettings);
 
@@ -2277,6 +2331,7 @@ async function send() {
 
     const mode = $("modeSelect").value;
     const model = $("modelSelect").value;
+    const thinkingLevel = $("thinkingSelect") ? $("thinkingSelect").value : null;
     const style = $("styleSelect").value;
     const custom = $("customText").value;
     const source = $("sourceSelect").value;
@@ -2354,6 +2409,7 @@ async function send() {
             body: JSON.stringify({
                 prompt: text,
                 model,
+                thinking_level: thinkingLevel,
                 style,
                 custom,
                 source,

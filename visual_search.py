@@ -29,6 +29,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from step4_retrieve import EMBED_MODEL
+from model_registry import supports_sampling_params
 from visual_index import (
     BASE_DIR,
     TEXT_ONLY_MODELS,
@@ -309,6 +310,17 @@ def rerank_candidates(
         try:
             with open(image_path, "rb") as handle:
                 image_bytes = handle.read()
+            rerank_config = {
+                "response_mime_type": "application/json",
+                "http_options": types.HttpOptions(
+                    timeout=30000,
+                    retry_options=types.HttpRetryOptions(attempts=1),
+                ),
+            }
+            # Gemini 4 ignores sampling parameters; only send them where they
+            # have an effect (Gemini 3).
+            if supports_sampling_params(model):
+                rerank_config["temperature"] = 0
             response = client.models.generate_content(
                 model=model,
                 contents=[
@@ -332,14 +344,7 @@ def rerank_candidates(
                         ],
                     )
                 ],
-                config=types.GenerateContentConfig(
-                    temperature=0,
-                    response_mime_type="application/json",
-                    http_options=types.HttpOptions(
-                        timeout=30000,
-                        retry_options=types.HttpRetryOptions(attempts=1),
-                    ),
-                ),
+                config=types.GenerateContentConfig(**rerank_config),
             )
             import json as _json
 
