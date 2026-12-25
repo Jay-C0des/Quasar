@@ -317,7 +317,7 @@ def format_history(history, max_items=4, max_chars=800):
     return "\nPREVIOUS CONVERSATION (context only, oldest first):\n" + "\n".join(lines) + "\n"
 
 
-def build_prompt(question, hits, style="standard", custom_instruction="", extra_notes="", history=None, has_attachments=False):
+def build_prompt(question, hits, style="standard", custom_instruction="", extra_notes="", history=None, has_attachments=False, original_request=""):
     context = "\n\n".join(
         f"[Source: {h['source']}, page {h['page']}]\n{h['text']}"
         for h in hits
@@ -330,6 +330,8 @@ def build_prompt(question, hits, style="standard", custom_instruction="", extra_
         instruction += f" Also apply this formatting request: {extra_notes}"
     history_block = format_history(history)
     attachment_rule = f"\n{ATTACHMENT_RULE}" if has_attachments else ""
+    # Use original_request if provided, otherwise fall back to question for backward compatibility
+    request_text = original_request if original_request.strip() else question
     return f"""You are a course assistant for an engineering physics class.
 
 Use ONLY the context passages below. Paraphrasing and combining passages is allowed.
@@ -349,12 +351,12 @@ TASK STYLE: {instruction}
 CONTEXT:
 {context}
 {history_block}
-REQUEST: {question}
+REQUEST: {request_text}
 
 ANSWER:"""
 
 
-def build_question_prompt(question, hits, plan, history=None, validation_feedback=None, has_attachments=False):
+def build_question_prompt(question, hits, plan, history=None, validation_feedback=None, has_attachments=False, original_request=""):
     spec = plan["question_spec"]
     context = "\n\n".join(
         f"[Source: {h['source']}, page {h['page']}]\n{h['text']}"
@@ -434,6 +436,7 @@ EXPLICIT STUDENT REQUIREMENTS (these take precedence over all general guidance):
 - Topic scope: {topics}.
 - Source document(s) in scope: {', '.join(sources_in_scope)}.
 - Valid level/type label combinations for question headings include: {level_type_label}.
+- Original student request: {original_request}.
 
 {coverage_instruction}
 {SYMBOL_RULE}
@@ -462,11 +465,8 @@ QUESTION-WRITING RULES:
 - Do not repeat a question just to reach the requested count. If there is insufficient evidence after using the supplied material, use the exact refusal sentence: "I could not find enough material on this topic in the retrieved passages."
 {ANSWER_KEY_FORMAT}{notes}
 {guide}
-{feedback_block}
-CONTEXT:
-{context}
-{history_block}
-STUDENT'S ORIGINAL REQUEST: {question}
+{HISTORY_BLOCK}
+STUDENT'S ORIGINAL REQUEST: {original_request}
 
 QUESTIONS:"""
 
@@ -630,7 +630,25 @@ def _generate(prompt, model, temperature, max_tokens, timeout=50000, image_files
             )
         else:
             raise
-    print(f"[timing] gemini: {time.time()-t1:.1f}s", flush=True)
+    t2 = time.time()
+    # Record token usage and latency diagnostics
+    usage = _usage_dict(response)
+    prompt_char_count = len(prompt)
+    output_char_count = len(extract_response_text(response)) if extract_response_text(response) else 0
+    diagnostics = {
+        "model": model,
+        "prompt_latency_s": round(t2 - t1, 2),
+        "prompt_token_count": usage.get("prompt_token_count"),
+        "candidates_token_count": usage.get("candidates_token_count"),
+        "thoughts_token_count": usage.get("thoughts_token_count"),
+        "total_token_count": usage.get("total_token_count"),
+        "prompt_char_count": prompt_char_count,
+        "output_char_count": output_char_count,
+    }
+    # Store diagnostics for the caller to inspect (without side effects)
+    _last_generate_diagnostics = diagnostics
+    print(f"[timing] gemini: {t2-t1:.1f}s", flush=True)
+    print(f"[diag] gemini: {diagnostics}", flush=True)
     return response_text_or_raise(response, model)
 
 
@@ -662,7 +680,6 @@ def looks_like_image_error(text):
     low = str(text or "").lower()
     return any(marker in low for marker in IMAGE_ERROR_MARKERS)
 
-
 def interpret_uploads(question, files, model, thinking_level=None):
     """Read the student's uploaded files (e.g. a screenshot of a question bank)
     together with the short prompt, and return a clean, self-contained question
@@ -672,6 +689,13 @@ def interpret_uploads(question, files, model, thinking_level=None):
     file is treated as question material only. The returned question is what the
     rest of the pipeline (router, retrieval, generation) uses, so the final
     answer stays grounded in the course PDFs.
+
+    Returns a dict with three keys:
+    - ``original_request``: exact text typed by the student (unchanged).
+    - ``effective_question``: interpreted/transcribed question used for
+      semantic understanding and retrieval.
+    - ``retrieval_queries``: search-oriented queries used exclusively for
+      finding relevant course passages.
     """
     parts = [types.Part(text=(
         "You are the input-understanding stage of an Engineering Physics course assistant. "
@@ -716,36 +740,42 @@ def interpret_uploads(question, files, model, thinking_level=None):
             flush=True,
         )
         return {
-            "question": question,
+            "original_request": question,
+            "effective_question": question,
             "retrieval_queries": None,
             "image_error": "image" if _is_image_unsupported(exc) else "read",
         }
+
     print(f"[uploads] understanding ok in {time.time()-t0:.1f}s", flush=True)
 
     raw = extract_response_text(response)
     if looks_like_image_error(raw):
-        return {"question": question, "retrieval_queries": None, "image_error": "image"}
+        return {"original_request": question, "effective_question": question,
+                "retrieval_queries": None, "image_error": "image"}
     try:
         data = json.loads(raw)
     except Exception:
-        return {"question": (raw or question)[:6000], "retrieval_queries": None}
+        return {"original_request": question, "effective_question": (raw or question)[:6000],
+                "retrieval_queries": None}
 
     transcribed = str(data.get("question") or "").strip()
     if looks_like_image_error(transcribed):
-        return {"question": question, "retrieval_queries": None, "image_error": "image"}
+        return {"original_request": question, "effective_question": question,
+                "retrieval_queries": None, "image_error": "image"}
     queries = data.get("retrieval_queries")
     queries = (
         [str(q).strip()[:200] for q in queries if str(q).strip()][:3]
         if isinstance(queries, list) else None
     )
     return {
-        "question": (transcribed or question)[:6000],
+        "original_request": question,
+        "effective_question": (transcribed or question)[:6000],
         "retrieval_queries": queries or None,
     }
 
 
 def answer_routed(question, plan, custom_instruction="", source=None, history=None, model=None, files=None,
-                  thinking_level=None):
+                  thinking_level=None, original_request=None):
     """Retrieve course material and generate an answer using the UI-selected model.
 
     Whole-unit question requests start with a broad page-diverse sample. If the
@@ -753,10 +783,11 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
     once before the application gives up. Topic-specific requests retain semantic
     retrieval within the requested source(s).
 
-    ``question`` is the already-understood request (the uploaded file has been
-    transcribed into it by interpret_uploads). ``files`` are the original
-    attachments, passed to the model as question material only; the answer facts
-    still come from the retrieved course passages.
+    ``question`` is the effective/interpreted question used for semantic
+    understanding and retrieval. ``original_request`` is the student's exact
+    typed text, preserved unchanged for formatting and response instructions.
+    ``files`` are the original attachments, passed to the model as question
+    material only; the answer facts still come from the retrieved course passages.
     """
     requested_sources = plan.get("explicit_sources") or ([source] if source else None)
     selected_model = model or GEN_MODEL
@@ -814,7 +845,8 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
             return "No relevant course passages were retrieved. Please rephrase the request and try again.", []
 
         spec = plan["question_spec"]
-        prompt = build_question_prompt(question, hits, plan, history, has_attachments=has_attachments)
+        prompt = build_question_prompt(question, hits, plan, history, has_attachments=has_attachments,
+                                       original_request=original_request or question)
         try:
             # Always use the model selected in Settings. Do not silently switch to
             # a hardcoded question model that the student did not choose.
@@ -853,9 +885,10 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
                         flush=True,
                     )
                     hits = expanded_hits
-                    prompt = build_question_prompt(question, hits, plan, history, has_attachments=has_attachments)
+                    prompt = build_question_prompt(question, hits, plan, history, has_attachments=has_attachments,
+                                                     original_request=original_request or question)
                     text = _generate(prompt, selected_model, 0.35, 3500, timeout=120000, image_files=files,
-                             thinking_level=thinking_level)
+                                     thinking_level=thinking_level)
 
             if _is_insufficient_material(text):
                 unit_label = ", ".join(plan.get("topics") or requested_sources or ["the selected course material"])
@@ -883,6 +916,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
                     history,
                     validation_feedback=issues,
                     has_attachments=has_attachments,
+                    original_request=original_request or question,
                 )
                 repaired = _generate(repair_prompt, selected_model, 0.25, 3500, timeout=120000, image_files=files,
                                      thinking_level=thinking_level)
@@ -957,6 +991,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
             plan.get("format_notes", ""),
             history,
             has_attachments=has_attachments,
+            original_request=original_request or question,
         )
         try:
             answer_tokens = 4000 if has_attachments else 1800
@@ -970,11 +1005,11 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
 
 
 # Original single-step version (no router). Kept for the command-line test below.
-def answer(question, style="standard", custom_instruction=""):
+def answer(question, style="standard", custom_instruction="", original_request=""):
     t0 = time.time()
     hits = retrieve(question)
     print(f"[timing] retrieve: {time.time()-t0:.1f}s", flush=True)
-    prompt = build_prompt(question, hits, style, custom_instruction)
+    prompt = build_prompt(question, hits, style, custom_instruction, original_request=original_request)
     return _generate(prompt, GEN_MODEL, 0.2, 1500), hits
 
 

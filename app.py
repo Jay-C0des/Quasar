@@ -753,10 +753,12 @@ def ask_docs():
     # Understand the uploaded files (e.g. a screenshot of a question bank) into a
     # clean, self-contained question before planning and retrieval. The answer
     # itself stays grounded in the course PDFs.
-    effective_prompt = prompt
+    original_request = prompt
     upload_queries = None
     usable_files = files
     image_note = ""
+    has_attachments = bool(files)
+    effective_question = prompt  # default: same as original request
     if files:
         understanding = interpret_uploads(prompt, files, model, thinking_level=thinking_level)
         image_error = understanding.get("image_error")
@@ -775,11 +777,12 @@ def ask_docs():
                     f"message was used. Please retry or attach a smaller file."
                 )
         else:
-            effective_prompt = understanding.get("question") or prompt
+            effective_question = understanding.get("effective_question") or prompt
+            original_request = understanding.get("original_request") or prompt
             upload_queries = understanding.get("retrieval_queries")
-            print(f"[uploads] understood question: {effective_prompt}", flush=True)
+            print(f"[uploads] understood question: {effective_question}", flush=True)
 
-    plan = plan_request(effective_prompt, style, history)
+    plan = plan_request(original_request, style, history)
 
     if upload_queries:
         merged = list(dict.fromkeys(upload_queries + (plan.get("retrieval_queries") or [])))[:3]
@@ -821,7 +824,7 @@ def ask_docs():
     )
 
     text, hits = answer_routed(
-        effective_prompt, plan, custom, source, history, model,
+        effective_question, plan, custom, source, history, model,
         files=usable_files, thinking_level=thinking_level,
     )
 
@@ -848,7 +851,7 @@ def ask_docs():
         # validated ranking is used as-is.
         visual_rerank_model = os.getenv("VISUAL_RERANK_MODEL")
         diagram = select_diagram(
-            effective_prompt,
+            effective_question,
             source=source,
             topics=plan.get("topics"),
             # Pass explicit source restrictions from the route planner so that
