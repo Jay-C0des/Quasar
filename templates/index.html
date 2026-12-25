@@ -1127,7 +1127,7 @@ if (!Array.isArray(chats)) chats = [];
 let activeId = lsGet(LS_ACTIVE, null);
 if (!chats.some(c => c.id === activeId)) activeId = null;
 
-let busy = false;
+const pendingRequests = new Map();
 let selectedFiles = [];
 let nextFileId = 1;
 
@@ -1822,6 +1822,10 @@ function renderMessages() {
         box.appendChild(buildMessage(m));
     }
 
+    if (pendingRequests.has(chat.id)) {
+        box.appendChild(buildThinking());
+    }
+
     scrollToBottom();
 
     (async () => {
@@ -1840,6 +1844,7 @@ function renderAll() {
 
     renderSidebar();
     renderMessages();
+    updateButtonStates();
 }
 
 /* ---------- Settings ---------- */
@@ -2322,8 +2327,15 @@ function buildHistory(chat) {
         }));
 }
 
+function updateButtonStates() {
+    const chat = getActive();
+    const isPending = chat ? pendingRequests.has(chat.id) : false;
+    $("sendBtn").disabled = isPending;
+    $("addFilesBtn").disabled = isPending;
+    $("fileInput").disabled = isPending;
+}
+
 async function send() {
-    if (busy) return;
 
     const text = $("prompt").value.trim();
 
@@ -2359,6 +2371,8 @@ async function send() {
         lsSet(LS_ACTIVE, activeId);
     }
 
+    if (pendingRequests.has(chat.id)) return;
+
     const history = buildHistory(chat);
     const filesToSend = selectedFiles.slice();
 
@@ -2379,17 +2393,16 @@ async function send() {
     $("prompt").value = "";
     autoGrow();
 
-    busy = true;
+    pendingRequests.set(chat.id, true);
 
-    $("sendBtn").disabled = true;
-    $("addFilesBtn").disabled = true;
-    $("fileInput").disabled = true;
+    updateButtonStates();
 
     const thinking = buildThinking();
 
-    $("messages").appendChild(thinking);
-
-    scrollToBottom();
+    if (activeId === chat.id) {
+        $("messages").appendChild(thinking);
+        scrollToBottom();
+    }
 
     let reply;
 
@@ -2456,8 +2469,9 @@ async function send() {
             text: friendly.text
         };
 
-        // Restore the failed question unless the student has already typed a new one.
-        if (!$("prompt").value.trim()) {
+        // Restore the failed question only if this chat is still active
+        // and the composer is empty, so we never clobber another chat's input.
+        if (activeId === chat.id && !$("prompt").value.trim()) {
             $("prompt").value = text;
             autoGrow();
         }
@@ -2481,11 +2495,9 @@ async function send() {
         }
     }
 
-    busy = false;
+    pendingRequests.delete(chat.id);
 
-    $("sendBtn").disabled = false;
-    $("addFilesBtn").disabled = false;
-    $("fileInput").disabled = false;
+    updateButtonStates();
 
     $("prompt").focus();
 }
