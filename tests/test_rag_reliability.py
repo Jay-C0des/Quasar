@@ -137,7 +137,11 @@ class TestAttachmentProcessing(unittest.TestCase):
             out = step5_generate.interpret_uploads(
                 "solve", files, "gemini-4-hydrogen", thinking_level="HIGH"
             )
-        self.assertEqual(out["question"], "solve this")
+        # The returned dict now has original_request, effective_question, and retrieval_queries
+        self.assertIn("original_request", out)
+        self.assertIn("effective_question", out)
+        self.assertIn("retrieval_queries", out)
+        self.assertEqual(out["effective_question"], "solve this")
         # Image part actually attached (text prompt part + image part + trailing prompt).
         self.assertGreaterEqual(len(captured["contents"][0].parts), 2)
         # Understanding stage forced to LOW thinking regardless of the answer level.
@@ -154,8 +158,10 @@ class TestAttachmentProcessing(unittest.TestCase):
                 "solve", [{"fileData": "aGVsbG8=", "fileMime": "image/png"}],
                 "gemini-4-hydrogen",
             )
-        self.assertEqual(out.get("image_error"), "read")
-        self.assertEqual(out["question"], "solve")
+        # Use effective_question instead of question
+        self.assertEqual(out["effective_question"], "solve")
+        self.assertEqual(out["retrieval_queries"], None)
+        self.assertEqual(out["image_error"], "read")
 
 
 class TestSubjectFiltering(unittest.TestCase):
