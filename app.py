@@ -826,6 +826,7 @@ def ask_docs():
     text, hits = answer_routed(
         effective_question, plan, custom, source, history, model,
         files=usable_files, thinking_level=thinking_level,
+        original_request=original_request,
     )
 
     if image_note:

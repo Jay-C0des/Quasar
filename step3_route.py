@@ -23,10 +23,6 @@ ROUTER_MAX_TOKENS = max(100, min(ROUTER_MAX_TOKENS, 2500))
 
 # Observability: track router performance and failures
 router_latency_total = 0.0
-router_latency_count = 0
-router_json_validation_failures = 0
-router_successful_routings = 0
-router_fallback_routings = 0
 QUESTION_TYPES = ["mcq", "short", "long", "numerical", "derivation"]
 ROUTER_STYLES = ["standard", "eli5", "summary", "exam", "diagram"]
 EXPLICIT_STYLES = ["standard", "eli5", "summary", "quiz", "exam", "diagram", "custom"]
@@ -109,6 +105,7 @@ class ExecutionPlan(BaseModel):
     retrieval_queries: List[str] = Field(default_factory=list)
     style: str = "standard"
     format_notes: str = Field(default="", description="Deprecated: no longer populated from Groq")
+    question_spec: Optional[QuestionSpec] = None
 
     @validator("intent")
     def normalize_intent(cls, v):
@@ -544,6 +541,10 @@ def _clean(raw, message, ui_style):
         "routed": True,
     }
 
+    # Explicit UI style override takes precedence over router inference
+    if ui_style in EXPLICIT_STYLES:
+        out["style"] = ui_style
+
     if plan_dict["intent"] == "generate_questions":
         spec = plan_dict.get("question_spec")
         if spec is None:
@@ -579,6 +580,7 @@ def plan_request(message, ui_style="auto", history=None):
     if recent:
         payload["history"] = recent
 
+    plan = None
     for attempt in range(2):
         if Groq is None:
             break

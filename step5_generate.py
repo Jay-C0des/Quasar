@@ -424,9 +424,9 @@ def build_question_prompt(question, hits, plan, history=None, validation_feedbac
 
     return f"""You are an examiner for an engineering physics course, writing questions using Bloom's Taxonomy.
 
-SOURCE-OF-TRUTH RULE:
+    SOURCE-OF-TRUTH RULE:
 Use ONLY the supplied retrieved passages as the factual source. Do not use outside knowledge, and do not invent equations, values, definitions, properties, examples or principles absent from the passages. The history is context only and is never a factual source.
-{attachment_rule}
+    {attachment_rule}
 
 EXPLICIT STUDENT REQUIREMENTS (these take precedence over all general guidance):
 - Number of questions: exactly {spec['count']}.
