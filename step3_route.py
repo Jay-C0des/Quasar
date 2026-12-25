@@ -23,6 +23,7 @@ ROUTER_MAX_TOKENS = max(100, min(ROUTER_MAX_TOKENS, 2500))
 
 # Observability: track router performance and failures
 router_latency_total = 0.0
+router_fallback_routings = 0
 QUESTION_TYPES = ["mcq", "short", "long", "numerical", "derivation"]
 ROUTER_STYLES = ["standard", "eli5", "summary", "exam", "diagram"]
 EXPLICIT_STYLES = ["standard", "eli5", "summary", "quiz", "exam", "diagram", "custom"]
@@ -608,6 +609,7 @@ def plan_request(message, ui_style="auto", history=None):
     if plan is None:
         print("[router] giving up, using the keyword fallback", flush=True)
         router_fallback_routings += 1
+        plan = fallback_plan(ui_style, message, history)
     else:
         plan = apply_explicit_overrides(plan, message, history)
     spec = plan.get("question_spec") or {}

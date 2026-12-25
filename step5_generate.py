@@ -407,6 +407,16 @@ def build_question_prompt(question, hits, plan, history=None, validation_feedbac
             "Use related passages in the same source only when they directly support the requested topic."
         )
 
+        # Evidence-coverage instruction for mixed-topic requests
+        evidence_coverage_instruction = (
+            "Evaluate each requested topic, entity, comparison item, and sub-question independently "
+            "against the supplied source passages. If evidence supports some parts but not others, "
+            "answer every supported part fully and identify only the unsupported parts. Never refuse "
+            "the entire request solely because one component is unsupported. Do not invent facts "
+            "to complete a comparison. If no requested component has relevant support, use the normal "
+            "source-grounded refusal."
+        )
+
     feedback_block = (
         "\nQUALITY-CONTROL FEEDBACK FROM THE PREVIOUS DRAFT:\n"
         "The previous draft failed these checks: " + "; ".join(validation_feedback) + ". "
@@ -439,9 +449,12 @@ EXPLICIT STUDENT REQUIREMENTS (these take precedence over all general guidance):
 - Original student request: {original_request}.
 
 {coverage_instruction}
+{evidence_coverage_instruction}
 {SYMBOL_RULE}
 {HISTORY_RULE}
 {guidance_block}
+
+{feedback_block}
 
 BLOOM'S LEVEL FOCUS:
 {levels}
@@ -465,7 +478,7 @@ QUESTION-WRITING RULES:
 - Do not repeat a question just to reach the requested count. If there is insufficient evidence after using the supplied material, use the exact refusal sentence: "I could not find enough material on this topic in the retrieved passages."
 {ANSWER_KEY_FORMAT}{notes}
 {guide}
-{HISTORY_BLOCK}
+{history_block}
 STUDENT'S ORIGINAL REQUEST: {original_request}
 
 QUESTIONS:"""
