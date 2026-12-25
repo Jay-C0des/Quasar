@@ -119,41 +119,183 @@ def load_pdf(path):
 
 
 def _split_sentences(text):
+    """Split text into sentence-like units, keeping paragraph breaks intact."""
     parts = re.split(r"(?<=[.!?;:])\s+|\n+", text)
     return [part.strip() for part in parts if part.strip()]
 
 
+def _split_paragraphs(text):
+    """Split text into paragraphs on blank lines, preserving order."""
+    return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+
+
+def _is_heading(line):
+    """Heuristic: a short line that looks like a section heading.
+
+    Headings are carried into later chunks so context survives page boundaries.
+    """
+    line = line.strip()
+    if not line or len(line) > 90:
+        return False
+    if line.endswith((".", "!", "?", ";")):
+        return False
+    letters = re.findall(r"[A-Za-z]", line)
+    if not letters:
+        return False
+    upper_ratio = sum(1 for c in letters if c.isupper()) / len(letters)
+    return upper_ratio > 0.6 or len(line) < 50
+
+
+def _sentence_aligned_overlap(text, max_chars):
+    """Return up to ``max_chars`` from the end of ``text``, aligned to whole
+    sentences and whole words so overlap never splits a word.
+
+    Sentence alignment is preferred so overlap starts at a natural boundary.
+    If sentence alignment yields very little context, fall back to whole-word
+    alignment so the overlap remains meaningful (around 120-150 chars).
+    """
+    if max_chars <= 0 or not text:
+        return ""
+    min_meaningful = 90
+
+    # 1. Sentence-aligned: take whole sentences from the end up to max_chars.
+    sentences = _split_sentences(text)
+    taken = ""
+    for s in reversed(sentences):
+        cand = f"{s} {taken}".strip() if taken else s
+        if len(cand) <= max_chars:
+            taken = cand
+        else:
+            break
+    taken = taken.strip()
+    if len(taken) >= min_meaningful:
+        return taken
+
+    # 2. Whole-word fallback: take whole words from the end up to max_chars.
+    words = text.split()
+    taken_words = []
+    cur = 0
+    for w in reversed(words):
+        add = len(w) + (1 if taken_words else 0)
+        if cur + add > max_chars:
+            break
+        taken_words.append(w)
+        cur += add
+    return " ".join(reversed(taken_words)).strip()
+
+
+def _split_long_sentence(sentence, chunk_size, overlap):
+    """Split a sentence longer than ``chunk_size`` at word boundaries.
+
+    Consecutive pieces share a small word-aligned overlap. A single word that
+    exceeds ``chunk_size`` is emitted whole (words are never split).
+    """
+    words = sentence.split()
+    if not words:
+        return []
+    pieces = []
+    i = 0
+    while i < len(words):
+        piece_words = []
+        cur_len = 0
+        started = i
+        while i < len(words):
+            w = words[i]
+            add = len(w) + (1 if piece_words else 0)
+            if cur_len + add > chunk_size and piece_words:
+                break
+            piece_words.append(w)
+            cur_len += add
+            i += 1
+        if not piece_words:
+            piece_words = [words[i]]
+            i += 1
+        pieces.append(" ".join(piece_words))
+        if i >= len(words):
+            break
+        # Advance start by (piece length - overlap words) for next piece.
+        overlap_words = 0
+        acc = 0
+        for w in reversed(piece_words):
+            if acc + len(w) + 1 > overlap:
+                break
+            acc += len(w) + 1
+            overlap_words += 1
+        i = max(started + 1, i - overlap_words)
+    return pieces
+
+
+
+def _chunk_page_text(text, source, page_num, chunk_size, overlap, heading):
+    """Split a single page's text into sentence-aligned overlapping chunks.
+
+    Every chunk belongs to exactly one page (``page_num``) so page metadata is
+    never ambiguous. ``heading``, if provided, is prepended to the first chunk
+    to carry section context across page boundaries. Returns (chunks, heading)
+    where ``heading`` is the last heading found on this page (or None).
+    """
+    chunks = []
+    new_heading = heading
+
+    paragraphs = _split_paragraphs(text)
+    # Collect sentences, remembering the last heading on this page.
+    units = []  # list of sentence texts
+    for para in paragraphs:
+        if "\n" not in para and _is_heading(para):
+            new_heading = para
+            continue
+        units.extend(_split_sentences(para))
+
+    # Prepend carried heading to the first unit so it survives the boundary.
+    if heading and units:
+        units[0] = f"{heading} {units[0]}"
+
+    buffer = ""
+    for sentence in units:
+        if len(sentence) > chunk_size:
+            if buffer:
+                chunks.append({"text": buffer.strip(), "source": source, "page": page_num})
+                buffer = ""
+            pieces = _split_long_sentence(sentence, chunk_size, overlap)
+            for idx, piece in enumerate(pieces):
+                if idx < len(pieces) - 1:
+                    chunks.append({"text": piece.strip(), "source": source, "page": page_num})
+                else:
+                    buffer = piece.strip()
+            continue
+        candidate = f"{buffer} {sentence}".strip() if buffer else sentence
+        if len(candidate) <= chunk_size:
+            buffer = candidate
+            continue
+        if buffer:
+            chunks.append({"text": buffer.strip(), "source": source, "page": page_num})
+        ov = _sentence_aligned_overlap(buffer, overlap)
+        buffer = f"{ov} {sentence}".strip() if ov else sentence
+    if buffer.strip():
+        chunks.append({"text": buffer.strip(), "source": source, "page": page_num})
+    return chunks, new_heading
+
+
 def chunk_pages(pages, source, chunk_size=CHUNK_SIZE, overlap=OVERLAP):
     """Split page text into overlapping, sentence-aligned chunks so a retrieval
-    hit never starts or ends in the middle of a word."""
+    hit never starts or ends in the middle of a word.
+
+    Each page is chunked independently so every chunk keeps its original page
+    number. A sentence-aligned overlap (about 120-150 chars) is shared between
+    consecutive chunks within a page, and the most recent section heading is
+    carried into the first chunk of the next page to preserve context across
+    page boundaries.
+    """
     chunks = []
+    last_heading = None
     for page_num, text in pages:
         text = _clean(text)
         if not text:
             continue
-        if len(text) <= chunk_size:
-            chunks.append({"text": text, "source": source, "page": page_num})
-            continue
-
-        sentences = _split_sentences(text)
-        buffer = ""
-        for sentence in sentences:
-            while len(sentence) > chunk_size:
-                if buffer:
-                    chunks.append({"text": buffer.strip(), "source": source, "page": page_num})
-                    buffer = ""
-                chunks.append({"text": sentence[:chunk_size].strip(), "source": source, "page": page_num})
-                sentence = sentence[chunk_size - overlap:]
-            candidate = f"{buffer} {sentence}".strip() if buffer else sentence
-            if len(candidate) <= chunk_size:
-                buffer = candidate
-                continue
-            if buffer:
-                chunks.append({"text": buffer.strip(), "source": source, "page": page_num})
-            tail = buffer[-overlap:] if buffer else ""
-            buffer = f"{tail} {sentence}".strip()
-        if buffer.strip():
-            chunks.append({"text": buffer.strip(), "source": source, "page": page_num})
+        page_chunks, last_heading = _chunk_page_text(
+            text, source, page_num, chunk_size, overlap, last_heading
+        )
+        chunks.extend(page_chunks)
     return chunks
 
 
