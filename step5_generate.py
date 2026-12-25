@@ -1030,6 +1030,16 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
         except Exception as exc:
             raise PipelineStageError("generation", exc) from exc
 
+        # Controlled over-refusal recovery: retry once if the model returns a
+        # whole-answer insufficient-material refusal despite relevant evidence.
+        if hits and _is_insufficient_material(text):
+            print("[recovery] whole-answer refusal with relevant evidence; retrying once", flush=True)
+            recovery_prompt = prompt + "\n\nRECOVERY INSTRUCTION: The previous response refused the entire request. The supplied course passages DO contain relevant evidence for at least part of the request. Answer every component that is supported by the supplied passages. For any component that lacks support, identify it concisely. Do not refuse the entire request. Do not invent facts. Preserve the requested output structure."
+            try:
+                text = _generate(recovery_prompt, selected_model, 0.2, answer_tokens, timeout=120000 if has_attachments else 90000, image_files=files, thinking_level=thinking_level)
+            except Exception as exc:
+                raise PipelineStageError("generation", exc) from exc
+
     print(f"[timing] total: {time.time()-t0:.1f}s", flush=True)
     return text, hits
 
