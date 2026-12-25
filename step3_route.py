@@ -29,6 +29,7 @@ ROUTER_STYLES = ["standard", "eli5", "summary", "exam", "diagram"]
 EXPLICIT_STYLES = ["standard", "eli5", "summary", "quiz", "exam", "diagram", "custom"]
 
 BLOOM_NUM_TO_NAME = {1: "remember", 2: "understand", 3: "apply", 4: "analyze", 5: "evaluate", 6: "create"}
+BLOOM_LEVELS = {"remember", "understand", "apply", "analyze", "evaluate", "create"}
 
 # Unit number -> exact indexed filename. Keep this in sync with what /sources actually returns.
 UNIT_SOURCE_MAP = {
