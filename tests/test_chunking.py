@@ -364,6 +364,129 @@ def test_production_index_untouched_by_candidate_build(monkeypatch):
     assert os.path.isdir(os.path.join(PROJECT_ROOT, "index"))
 
 
+# ---------------------------------------------------------------------------
+# Heading detection regressions (hotfix)
+# ---------------------------------------------------------------------------
+
+def test_bare_capital_sentence_is_not_a_heading():
+    """A normal sentence beginning with a single capital letter is content."""
+    assert not sc._is_heading("A diode conducts current.")
+    assert not sc._is_heading("B. Forward Bias reduces the barrier.")
+    assert not sc._is_heading("C is a common variable here.")
+
+
+def test_single_letter_heading_requires_marker():
+    """Single-letter headings need an actual marker like ')' or '.'."""
+    assert sc._is_heading("A) Reverse Bias")
+    assert sc._is_heading("B. Forward Bias")
+    assert sc._is_heading("C) Zener breakdown")
+
+
+def test_numbered_and_unit_headings_still_work():
+    """Existing numbered and unit headings remain recognised."""
+    assert sc._is_heading("1. Introduction")
+    assert sc._is_heading("2.1 P-N Junction Diode")
+    assert sc._is_heading("4.2.3 Zener Breakdown")
+    assert sc._is_heading("UNIT 1 SEMICONDUCTOR DEVICES")
+    assert sc._is_heading("CHAPTER 3")
+    assert sc._is_heading("SECTION 4.1")
+
+
+def test_ordinary_content_preserved_in_chunks():
+    """Ordinary sentences starting with capitals are never dropped as headings."""
+    text = "A diode conducts current under forward bias. B is just a label here."
+    chunks = _chunks_for(text)
+    assert chunks
+    joined = _all_text(chunks)
+    assert "A diode conducts current" in joined
+    assert "B is just a label here" in joined
+
+
+# ---------------------------------------------------------------------------
+# Carried-heading edge-case regressions (hotfix)
+# ---------------------------------------------------------------------------
+
+def test_carried_heading_not_lost_when_next_page_has_only_heading():
+    """A heading carried from page 1 must not vanish if page 2 has only a heading."""
+    pages = [
+        (1, "Content on page 1.\n\nSEMICONDUCTOR FUNDAMENTALS"),
+        (2, "ZENER DIODE"),
+    ]
+    chunks = sc.chunk_pages(pages, "Unit1_Semiconductor.pdf")
+    texts = [c["text"] for c in chunks]
+    # The carried heading is preserved as its own chunk (not lost).
+    assert any("SEMICONDUCTOR FUNDAMENTALS" == t.strip() for t in texts), texts
+    # The new heading is also preserved (carried forward as newest).
+    assert any("ZENER DIODE" in t for t in texts), texts
+
+
+def test_newest_heading_carried_forward():
+    """When a new heading appears before content, the newest heading is carried."""
+    pages = [
+        (1, "FIRST HEADING\n\nSome content page 1."),
+        (2, "SECOND HEADING"),
+    ]
+    chunks = sc.chunk_pages(pages, "Unit1_Semiconductor.pdf")
+    # FIRST HEADING attached to page-1 content; SECOND HEADING carried/dangling.
+    page1 = [c for c in chunks if c["page"] == 1]
+    assert any("FIRST HEADING" in c["text"] for c in page1), page1
+    page2 = [c for c in chunks if c["page"] == 2]
+    assert page2, "Expected content on page 2"
+    assert any("SECOND HEADING" in c["text"] for c in page2), page2
+
+
+def test_headings_not_duplicated_or_double_prepended():
+    """Old and new headings are not both prepended to the same sentence."""
+    pages = [
+        (1, "CARRIED HEADING"),
+        (2, "NEW HEADING\n\nThe actual content sentence here."),
+    ]
+    chunks = sc.chunk_pages(pages, "Unit1_Semiconductor.pdf")
+    joined = " ".join(c["text"] for c in chunks)
+    # Carried heading flushed once, new heading attached to content once.
+    assert joined.count("CARRIED HEADING") == 1, joined
+    assert joined.count("NEW HEADING") == 1, joined
+    # Content sentence has the new heading prepended exactly once.
+    content_chunks = [c for c in chunks if "actual content sentence" in c["text"]]
+    assert content_chunks, content_chunks
+    assert content_chunks[0]["text"].count("NEW HEADING") == 1
+
+
+def test_heading_attached_to_content_it_introduces():
+    """A heading is prepended to the content that follows it on the same page."""
+    text = "SEMICONDUCTOR FUNDAMENTALS\n\nThe P-N junction conducts under forward bias."
+    chunks = _chunks_for(text)
+    assert chunks
+    assert chunks[0]["text"].startswith("SEMICONDUCTOR FUNDAMENTALS"), chunks[0]["text"]
+    assert "The P-N junction conducts" in chunks[0]["text"]
+
+
+def test_dangling_final_heading_preserved():
+    """A heading at the very end of the document is not silently discarded."""
+    text = "Some ordinary content.\n\nFINAL DANGLING HEADING"
+    chunks = _chunks_for(text)
+    joined = _all_text(chunks)
+    assert "FINAL DANGLING HEADING" in joined, joined
+
+
+def test_page_and_source_metadata_correct_with_headings():
+    """Page/source metadata stays accurate when headings are carried."""
+    pages = [
+        (3, "Content page 3.\n\nSECTION 4.1"),
+        (5, "Content page 5."),
+    ]
+    chunks = sc.chunk_pages(pages, "Unit4_Quantum_Computing.pdf")
+    assert chunks
+    # SECTION 4.1 carried from page 3 to page 5's content.
+    page5 = [c for c in chunks if c["page"] == 5]
+    assert page5, page5
+    assert any("SECTION 4.1" in c["text"] for c in page5), page5
+    for c in chunks:
+        assert c["source"] == "Unit4_Quantum_Computing.pdf"
+        assert isinstance(c["page"], int)
+
+
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-v"]))
+

@@ -132,8 +132,11 @@ def _split_paragraphs(text):
 # Explicit heading signals: numbered sections, unit/chapter labels.
 # These are strong, reliable indicators that a line is a section heading.
 _HEADING_PATTERNS = [
-    # Numbered headings: "1.", "1.1", "4.2.3", "I.", "III.", "A)", "B)", etc.
-    re.compile(r"^(?:\d{1,3}(?:\.\d{1,3})*|[IVXLCDM]+|[A-Z])[\.\)]?\s+\S"),
+    # Numbered headings: "1.", "1.1", "4.2.3"; Roman numerals "I.", "III.".
+    # Single-letter headings require an actual marker: "A)", "B.", etc.
+    # A bare capital letter starting a normal sentence (e.g. "A diode...") is
+    # NOT a heading.
+    re.compile(r"^(?:\d{1,3}(?:\.\d{1,3})*|[IVXLCDM]+|[A-Z][\.\)])[\.\)]?\s+\S"),
     # Unit/chapter/section/part/appendix/module labels.
     re.compile(r"^\s*(UNIT|CHAPTER|SECTION|PART|APPENDIX|MODULE)\b", re.IGNORECASE),
 ]
@@ -258,25 +261,29 @@ def _chunk_page_text(text, source, page_num, chunk_size, overlap, carried_headin
 
     Every chunk belongs to exactly one page (``page_num``) so page metadata is
     never ambiguous. Headings are attached to the content they introduce on
-    the same page. A heading found at the end of a page with no following
-    content is carried to the next page and prepended to its first chunk.
+    the same page, exactly once. A heading found at the end of a page with no
+    following content is carried to the next page. No heading text is silently
+    discarded and no heading is prepended twice.
 
     Returns (chunks, heading) where ``heading`` is a heading to carry to the
-    next page (or None). No heading text is silently discarded.
+    next page (or None).
     """
     chunks = []
     new_heading = None
 
     paragraphs = _split_paragraphs(text)
-    # Collect sentences, attaching any pending heading to the content that
-    # follows it. ``pending_heading`` starts as the heading carried from the
-    # previous page and is cleared once it has been prepended.
     units = []  # list of sentence texts
     pending_heading = carried_heading
 
     for para in paragraphs:
         if "\n" not in para and _is_heading(para):
-            # Heading: attach it to the content that follows on this page.
+            # A heading with no intervening content: flush any carried heading
+            # so it is not lost, then adopt the newest heading as the one to
+            # carry forward / attach to following content.
+            if pending_heading is not None:
+                chunks.append(
+                    {"text": pending_heading, "source": source, "page": page_num}
+                )
             pending_heading = para
             continue
         for sentence in _split_sentences(para):
@@ -285,14 +292,9 @@ def _chunk_page_text(text, source, page_num, chunk_size, overlap, carried_headin
                 pending_heading = None
             units.append(sentence)
 
-    # If a new heading was found with no following content on this page,
-    # carry it to the next page. Do not re-carry a heading we already used.
-    if pending_heading and pending_heading != carried_heading:
+    # Carry forward a heading that had no content to attach to on this page.
+    if pending_heading is not None:
         new_heading = pending_heading
-
-    # Prepend the heading carried from the previous page to the first chunk.
-    if carried_heading and units:
-        units[0] = f"{carried_heading} {units[0]}"
 
     buffer = ""
     for sentence in units:
