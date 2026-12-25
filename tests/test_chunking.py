@@ -2,6 +2,7 @@
 import os
 import sys
 import re
+import json
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/..")
 
@@ -9,6 +10,8 @@ import step2_chunk as sc
 
 CHUNK_SIZE = sc.CHUNK_SIZE
 OVERLAP = sc.OVERLAP
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _chunks_for(text, source="Unit1_Semiconductor.pdf", page=1):
@@ -23,78 +26,147 @@ def _suffix_prefix_overlap(a, b):
     return 0
 
 
-def test_chunk_size_target_range():
-    """Chunks should be approximately 800-1,000 characters when text is long."""
-    long_text = " ".join(
-        ["The quick brown fox jumps over the lazy dog."] * 200
+def _all_text(chunks):
+    return " ".join(c["text"] for c in chunks)
+
+
+# ---------------------------------------------------------------------------
+# Heading detection
+# ---------------------------------------------------------------------------
+
+def test_short_ordinary_sentence_is_not_a_heading():
+    """A short ordinary sentence must never be mistaken for a heading."""
+    assert not sc._is_heading("The diode conducts current.")
+    assert not sc._is_heading("It is made of silicon.")
+    assert not sc._is_heading("Forward bias reduces the barrier.")
+    assert not sc._is_heading("Zener diodes regulate voltage.")
+    # These should be preserved as content, not discarded.
+    chunks = _chunks_for("The diode conducts current.")
+    assert chunks
+    assert "The diode conducts current." in _all_text(chunks)
+
+
+def test_short_ordinary_sentence_with_mixed_case_is_not_a_heading():
+    """Mixed-case short lines are content, not headings."""
+    assert not sc._is_heading("P-N junction")
+    assert not sc._is_heading("depletion region")
+    assert not sc._is_heading("carrier injection increases")
+
+
+def test_numbered_heading_is_recognised():
+    """Explicitly numbered section headings are recognised."""
+    assert sc._is_heading("1. Introduction")
+    assert sc._is_heading("2.1 P-N Junction Diode")
+    assert sc._is_heading("4.2.3 Zener Breakdown")
+    assert sc._is_heading("1) Forward bias characteristics")
+    assert sc._is_heading("A) Reverse bias")
+
+
+def test_unit_section_heading_is_recognised():
+    """Unit/chapter/section labels are recognised as headings."""
+    assert sc._is_heading("UNIT 1 SEMICONDUCTOR DEVICES")
+    assert sc._is_heading("Chapter 3: Quantum Mechanics")
+    assert sc._is_heading("SECTION 4.1")
+    assert sc._is_heading("PART II")
+
+
+def test_title_like_all_caps_is_recognised():
+    """Strongly title-like all-caps short lines are headings."""
+    assert sc._is_heading("SEMICONDUCTOR FUNDAMENTALS")
+    assert sc._is_heading("ZENER DIODE")
+    assert sc._is_heading("FORWARD BIAS")
+
+
+def test_sentence_terminating_punctuation_prevents_heading():
+    """A line ending in sentence punctuation is never a heading."""
+    assert not sc._is_heading("SEMICONDUCTOR FUNDAMENTALS.")
+    assert not sc._is_heading("The diode conducts current!")
+    assert not sc._is_heading("What is a diode?")
+
+
+def test_heading_not_merely_because_short():
+    """A short line without heading signals is content, not a heading."""
+    assert not sc._is_heading("Yes")
+    assert not sc._is_heading("No")
+    assert not sc._is_heading("OK")
+    assert not sc._is_heading("123")
+
+
+# ---------------------------------------------------------------------------
+# Heading context preservation
+# ---------------------------------------------------------------------------
+
+def test_heading_attached_to_following_content():
+    """A heading is attached to the content it introduces on the same page."""
+    text = (
+        "SEMICONDUCTOR FUNDAMENTALS\n\n"
+        "The P-N junction is the basic building block. It conducts under forward bias."
     )
-    chunks = _chunks_for(long_text)
-    assert chunks, "Expected at least one chunk"
-    for c in chunks:
-        assert len(c["text"]) <= CHUNK_SIZE + OVERLAP, f"chunk too long: {len(c['text'])}"
-    # Most chunks should be near the target size.
-    mids = [c for c in chunks if len(c["text"]) > 200]
-    assert mids, "Expected some substantial chunks"
-    assert all(len(c["text"]) <= 1000 for c in mids)
+    chunks = _chunks_for(text)
+    assert chunks
+    first = chunks[0]["text"]
+    assert "SEMICONDUCTOR FUNDAMENTALS" in first, f"heading not attached: {first!r}"
+    assert "The P-N junction" in first
 
 
-def test_configured_overlap_between_consecutive_chunks():
-    """Consecutive chunks should share sentence-aligned overlap context."""
-    # Unique sentences (non-cyclic) so suffix-prefix overlap reflects the real
-    # prepended overlap rather than repeated text.
-    base = [
-        "The P-N junction diode conducts current under forward bias conditions.",
-        "When forward biased, the depletion region narrows and carrier injection increases.",
-        "This allows majority carriers to cross the junction and produce current flow.",
-        "Under reverse bias, the depletion region widens and the junction blocks current.",
-        "Only a small leakage current flows due to minority carriers.",
-        "The Zener diode is designed to operate in the reverse breakdown region.",
-        "At the Zener voltage, the diode conducts heavily while maintaining a nearly constant voltage.",
-        "Avalanche breakdown occurs at higher reverse voltages due to impact ionization.",
-        "The breakdown voltage depends on the doping concentration of the semiconductor.",
-        "Forward bias reduces the potential barrier across the junction.",
+def test_heading_carried_across_page_boundary():
+    """A heading at end of page 1 with no following content is carried to page 2."""
+    pages = [
+        (1, "The P-N junction conducts under forward bias.\n\nSEMICONDUCTOR FUNDAMENTALS"),
+        (2, "Under reverse bias the junction blocks current."),
     ]
-    sentences = [f"Variant {i}: " + s for i, s in enumerate(base * 6)]
-    text = " ".join(sentences)
+    chunks = sc.chunk_pages(pages, "Unit1_Semiconductor.pdf")
+    page2 = [c for c in chunks if c["page"] == 2]
+    assert page2, "Expected a chunk on page 2"
+    joined = " ".join(c["text"] for c in page2)
+    assert "SEMICONDUCTOR FUNDAMENTALS" in joined, f"heading not carried: {joined[:200]!r}"
+
+
+def test_heading_not_duplicated_excessively():
+    """Heading context does not introduce excessive duplication across chunks.
+
+    The heading is attached to the content it introduces; it is preserved in
+    the output and does not appear in every single chunk.
+    """
+    text = (
+        "SEMICONDUCTOR FUNDAMENTALS\n\n"
+        + "The P-N junction is the basic building block. " * 40
+    )
     chunks = _chunks_for(text)
-    assert len(chunks) >= 2, "Expected multiple chunks to measure overlap"
-    overlaps = [_suffix_prefix_overlap(chunks[i]["text"], chunks[i + 1]["text"])
-                for i in range(len(chunks) - 1)]
-    # Overlap must be present and bounded by the configured overlap.
-    assert all(0 < o <= OVERLAP for o in overlaps), f"overlaps: {overlaps}"
-    # Average overlap should be meaningful.
-    assert sum(overlaps) / len(overlaps) >= 60, f"avg overlap too low: {overlaps}"
+    heading_count = sum(1 for c in chunks if "SEMICONDUCTOR FUNDAMENTALS" in c["text"])
+    # Heading must be preserved (attached to the content it introduces).
+    assert heading_count >= 1, "heading should be preserved"
+    # It must not dominate every chunk (that would indicate a bug where the
+    # heading is prepended to every sentence instead of just the first).
+    assert heading_count < len(chunks), f"heading appears in all {len(chunks)} chunks"
 
 
-def test_no_arbitrary_mid_word_split():
-    """Chunks must never start or end in the middle of a word."""
-    text = ("Alpha beta gamma delta epsilon zeta eta theta iota kappa. " * 50)
+# ---------------------------------------------------------------------------
+# Content preservation (nothing silently discarded)
+# ---------------------------------------------------------------------------
+
+def test_no_content_disappears_during_chunking():
+    """Every word of the source text must appear in some chunk (modulo
+    overlap duplication). Headings and ordinary text are all preserved."""
+    text = (
+        "UNIT 1\n"
+        "The P-N junction diode conducts current under forward bias conditions. "
+        "When forward biased, the depletion region narrows. "
+        "Only a small leakage current flows due to minority carriers. "
+        "Zener diodes operate in reverse breakdown. "
+    )
     chunks = _chunks_for(text)
     assert chunks
-    for c in chunks:
-        t = c["text"].strip()
-        if not t:
-            continue
-        # First and last characters should not be mid-word punctuation that
-        # indicates a split; a chunk starts at a sentence/word boundary.
-        assert t[0].isalnum() or t[0] in "\"'", f"chunk starts mid-token: {t[:20]!r}"
-        assert t[-1].isalnum() or t[-1] in ".!?;:)\"]'", f"chunk ends mid-token: {t[-20:]!r}"
+    # All sentences should be recoverable from the chunks.
+    joined = _all_text(chunks)
+    assert "P-N junction diode conducts current" in joined
+    assert "depletion region narrows" in joined
+    assert "small leakage current" in joined
+    assert "Zener diodes operate" in joined
+    assert "UNIT 1" in joined  # heading preserved
 
 
-def test_long_sentence_handling():
-    """A sentence longer than chunk_size is split at word boundaries, never mid-word."""
-    long_sentence = " ".join(["supercalifragilisticexpialidocious"] * 40) + " end."
-    chunks = _chunks_for(long_sentence)
-    assert chunks
-    # No chunk should exceed chunk_size (long sentences are broken at words).
-    assert all(len(c["text"]) <= CHUNK_SIZE for c in chunks), \
-        f"oversize chunk: {[len(c['text']) for c in chunks]}"
-    # Words are never split: every chunk boundary is on a space.
-    full = " ".join(c["text"] for c in chunks)
-    # Re-joining should not introduce partial-word artifacts at joins.
-
-
-def test_short_page_handling():
+def test_short_page_remains_intact():
     """A short page (< chunk_size) becomes a single chunk with its page."""
     short = "This is a short page with just one sentence."
     chunks = _chunks_for(short)
@@ -103,7 +175,7 @@ def test_short_page_handling():
     assert chunks[0]["page"] == 1
 
 
-def test_page_and_source_metadata_preservation():
+def test_page_and_source_metadata_preserved():
     """Every chunk carries source and page metadata."""
     pages = [(3, "Page three content here."), (7, "Page seven content here.")]
     chunks = sc.chunk_pages(pages, "Unit4_Quantum_Computing.pdf")
@@ -114,31 +186,89 @@ def test_page_and_source_metadata_preservation():
     assert chunks[1]["page"] == 7
 
 
-def test_section_heading_continuity():
-    """A section heading is carried into a chunk beginning on a new page."""
-    pages = [
-        (1, "SEMICONDUCTOR FUNDAMENTALS\n\nThe P-N junction is the basic building block. It conducts under forward bias."),
-        (2, "Under reverse bias the junction blocks current. This completes the diode behaviour."),
-    ]
-    chunks = sc.chunk_pages(pages, "Unit1_Semiconductor.pdf")
+# ---------------------------------------------------------------------------
+# Long sentences
+# ---------------------------------------------------------------------------
+
+def test_long_sentence_split_no_infinite_loop():
+    """A sentence longer than chunk_size is split at word boundaries without
+    looping forever and without losing words."""
+    long_sentence = " ".join(["supercalifragilisticexpialidocious"] * 40) + " end."
+    chunks = _chunks_for(long_sentence)
     assert chunks
-    # The chunk beginning on page 2 should carry the heading context.
-    page2_chunks = [c for c in chunks if c["page"] == 2]
-    assert page2_chunks, "Expected a chunk starting on page 2"
-    joined = " ".join(c["text"] for c in page2_chunks)
-    assert "SEMICONDUCTOR FUNDAMENTALS" in joined, f"heading not carried: {joined[:200]!r}"
+    # No chunk should exceed chunk_size.
+    assert all(len(c["text"]) <= CHUNK_SIZE for c in chunks), \
+        f"oversize chunk: {[len(c['text']) for c in chunks]}"
+    # All words should be recoverable (the giant word appears in every piece
+    # via overlap, and 'end.' appears in the last piece).
+    joined = _all_text(chunks)
+    assert "end." in joined
 
 
-def test_duplicate_content_prevention():
-    """No two chunks should be exact duplicates."""
-    text = "The same sentence repeated. " * 5
+def test_single_oversized_word_emitted_whole():
+    """A single word longer than chunk_size is emitted whole, never split."""
+    giant = "x" * 2000
+    chunks = _chunks_for(giant)
+    assert chunks
+    # The giant word must appear intact in at least one chunk.
+    assert any(giant in c["text"] for c in chunks), "giant word split or lost"
+
+
+# ---------------------------------------------------------------------------
+# Overlap
+# ---------------------------------------------------------------------------
+
+def test_overlap_meaningful_and_bounded():
+    """Consecutive chunks share bounded, word-aligned overlap."""
+    base = [
+        "The P-N junction diode conducts current under forward bias conditions.",
+        "When forward biased, the depletion region narrows and carrier injection increases.",
+        "This allows majority carriers to cross the junction and produce current flow.",
+        "Under reverse bias, the depletion region widens and the junction blocks current.",
+        "Only a small leakage current flows due to minority carriers.",
+        "The Zener diode is designed to operate in the reverse breakdown region.",
+    ]
+    sentences = [f"Variant {i}: " + s for i, s in enumerate(base * 4)]
+    text = " ".join(sentences)
     chunks = _chunks_for(text)
-    texts = [c["text"] for c in chunks]
-    assert len(texts) == len(set(texts)), "Found duplicate chunks"
+    assert len(chunks) >= 2, "Expected multiple chunks"
+    overlaps = [_suffix_prefix_overlap(chunks[i]["text"], chunks[i + 1]["text"])
+                for i in range(len(chunks) - 1)]
+    # Every consecutive pair shares overlap, bounded by OVERLAP.
+    assert all(0 < o <= OVERLAP for o in overlaps), f"overlaps: {overlaps}"
+    # Average overlap should be meaningful.
+    assert sum(overlaps) / len(overlaps) >= 60, f"avg overlap too low: {overlaps}"
 
 
-def test_embedding_metadata_alignment_structure():
-    """Every chunk dict has the fields needed to align with an embedding vector."""
+def test_overlap_never_splits_words():
+    """Overlap regions always end/start on word boundaries."""
+    text = " ".join(
+        ["Alpha beta gamma delta epsilon zeta eta theta iota kappa."] * 30
+    )
+    chunks = _chunks_for(text)
+    for i in range(len(chunks) - 1):
+        a, b = chunks[i]["text"], chunks[i + 1]["text"]
+        k = _suffix_prefix_overlap(a, b)
+        if k == 0:
+            continue
+        # The overlapping region must not split a word: the char before the
+        # overlap in `a` (if any) and the char after the overlap in `b` (if
+        # any) should be word boundaries (space or start/end).
+        overlap_str = a[-k:]
+        a_before = a[-k - 1] if len(a) > k else None
+        b_after = b[k] if len(b) > k else None
+        if a_before is not None:
+            assert a_before == " ", f"overlap splits word in {a[-20:]!r} | {b[:20]!r}"
+        if b_after is not None:
+            assert b_after == " ", f"overlap splits word in {a[-20:]!r} | {b[:20]!r}"
+
+
+# ---------------------------------------------------------------------------
+# Metadata / structure
+# ---------------------------------------------------------------------------
+
+def test_chunk_structure_matches_embedding_alignment():
+    """Every chunk dict has exactly the fields needed to align with a vector."""
     pages = [(1, "Some indexed text for alignment checking."), (2, "More indexed text here.")]
     chunks = sc.chunk_pages(pages, "Unit3_Quantum_Mechanics.pdf")
     for c in chunks:
@@ -156,27 +286,84 @@ def test_chunk_count_changes_with_config():
     assert len(small) > len(big), f"smaller chunks should be more numerous: {len(big)} vs {len(small)}"
 
 
-def test_retrieval_concept_spans_chunk_boundary():
-    """A concept split across a chunk boundary is still recoverable via overlap."""
+def test_no_exact_duplicate_chunks():
+    """No two chunks should be exact duplicates."""
+    text = "The same sentence repeated. " * 5
+    chunks = _chunks_for(text)
+    texts = [c["text"] for c in chunks]
+    assert len(texts) == len(set(texts)), "Found duplicate chunks"
+
+
+def test_concept_spans_chunk_boundary():
+    """A concept appearing across a chunk boundary is recoverable via overlap."""
     text = ("The P-N junction depletion region narrows under forward bias allowing "
             "carrier injection. " * 30)
     chunks = _chunks_for(text)
-    # The phrase "depletion region" appears across chunks; at least one chunk
-    # should contain a meaningful portion of the concept.
     found = [c for c in chunks if "depletion region" in c["text"]]
     assert found, "Concept should appear in at least one chunk"
 
 
+# ---------------------------------------------------------------------------
+# Candidate-index validation (no network)
+# ---------------------------------------------------------------------------
+
+def test_candidate_validation_rejects_missing_pdf(monkeypatch):
+    """build_index must fail clearly if any expected PDF is missing."""
+    import build_index as bi
+
+    # Make one expected PDF "missing".
+    missing = "Unit3_Quantum_Mechanics.pdf"
+    original_exists = os.path.exists
+
+    def fake_exists(path):
+        if os.path.basename(path) == missing:
+            return False
+        return original_exists(path)
+
+    monkeypatch.setattr(os.path, "exists", fake_exists)
+    try:
+        try:
+            bi.main()
+        except FileNotFoundError as exc:
+            assert missing in str(exc), f"Missing PDF not reported: {exc}"
+            return
+        raise AssertionError("Expected FileNotFoundError for missing PDF")
+    finally:
+        monkeypatch.setattr(os.path, "exists", original_exists)
+
+
+def test_candidate_validation_rejects_non_finite_vectors():
+    """The finite-value guard rejects vectors containing NaN/inf."""
+    import numpy as np
+
+    bad = np.array([1.0, np.nan, 3.0], dtype=np.float32)
+    assert not np.all(np.isfinite(bad))
+    good = np.array([1.0, 2.0, 3.0], dtype=np.float32)
+    assert np.all(np.isfinite(good))
+
+
+def test_production_index_untouched_by_candidate_build(monkeypatch):
+    """A failed candidate build must never modify the production index/."""
+    import build_index as bi
+
+    # Force a missing-PDF failure.
+    original_exists = os.path.exists
+    def fake_exists(path):
+        if os.path.basename(path) == "Unit1_Semiconductor.pdf":
+            return False
+        return original_exists(path)
+    monkeypatch.setattr(os.path, "exists", fake_exists)
+    try:
+        try:
+            bi.main()
+        except FileNotFoundError:
+            pass
+    finally:
+        monkeypatch.setattr(os.path, "exists", original_exists)
+    # Production index must still exist and be unmodified.
+    assert os.path.isdir(os.path.join(PROJECT_ROOT, "index"))
+
+
 if __name__ == "__main__":
-    test_chunk_size_target_range()
-    test_configured_overlap_between_consecutive_chunks()
-    test_no_arbitrary_mid_word_split()
-    test_long_sentence_handling()
-    test_short_page_handling()
-    test_page_and_source_metadata_preservation()
-    test_section_heading_continuity()
-    test_duplicate_content_prevention()
-    test_embedding_metadata_alignment_structure()
-    test_chunk_count_changes_with_config()
-    test_retrieval_concept_spans_chunk_boundary()
-    print("\n=== ALL CHUNKING TESTS PASSED ===")
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-v"]))

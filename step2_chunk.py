@@ -129,21 +129,48 @@ def _split_paragraphs(text):
     return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
 
 
-def _is_heading(line):
-    """Heuristic: a short line that looks like a section heading.
+# Explicit heading signals: numbered sections, unit/chapter labels.
+# These are strong, reliable indicators that a line is a section heading.
+_HEADING_PATTERNS = [
+    # Numbered headings: "1.", "1.1", "4.2.3", "I.", "III.", "A)", "B)", etc.
+    re.compile(r"^(?:\d{1,3}(?:\.\d{1,3})*|[IVXLCDM]+|[A-Z])[\.\)]?\s+\S"),
+    # Unit/chapter/section/part/appendix/module labels.
+    re.compile(r"^\s*(UNIT|CHAPTER|SECTION|PART|APPENDIX|MODULE)\b", re.IGNORECASE),
+]
 
-    Headings are carried into later chunks so context survives page boundaries.
+
+def _is_heading(line):
+    """Conservative heading detection.
+
+    A line is treated as a heading only when it has an explicit heading
+    signal (numbering, unit/chapter label) or is strongly title-like
+    (mostly uppercase, short, no sentence-terminating punctuation).
+
+    Short ordinary sentences are preserved as content and never discarded
+    merely for being short. Uppercase ratio is supporting evidence, not the
+    sole criterion.
     """
     line = line.strip()
-    if not line or len(line) > 90:
+    if not line:
         return False
-    if line.endswith((".", "!", "?", ";")):
+    if len(line) > 120:
+        return False
+    # A line ending in sentence-terminating punctuation is ordinary content,
+    # not a heading.
+    if line.endswith((".", "!", "?", ";", ":")):
         return False
     letters = re.findall(r"[A-Za-z]", line)
     if not letters:
         return False
+    # Explicit numbering / section labels are strong heading signals.
+    for pat in _HEADING_PATTERNS:
+        if pat.search(line):
+            return True
+    # Uppercase ratio is supporting evidence only: require strongly
+    # title-like formatting (most letters uppercase, short line, and more
+    # than a tiny ambiguous token such as "OK" or "NO").
     upper_ratio = sum(1 for c in letters if c.isupper()) / len(letters)
-    return upper_ratio > 0.6 or len(line) < 50
+    return upper_ratio > 0.8 and 4 <= len(line) <= 80
 
 
 def _sentence_aligned_overlap(text, max_chars):
@@ -226,29 +253,46 @@ def _split_long_sentence(sentence, chunk_size, overlap):
 
 
 
-def _chunk_page_text(text, source, page_num, chunk_size, overlap, heading):
+def _chunk_page_text(text, source, page_num, chunk_size, overlap, carried_heading):
     """Split a single page's text into sentence-aligned overlapping chunks.
 
     Every chunk belongs to exactly one page (``page_num``) so page metadata is
-    never ambiguous. ``heading``, if provided, is prepended to the first chunk
-    to carry section context across page boundaries. Returns (chunks, heading)
-    where ``heading`` is the last heading found on this page (or None).
+    never ambiguous. Headings are attached to the content they introduce on
+    the same page. A heading found at the end of a page with no following
+    content is carried to the next page and prepended to its first chunk.
+
+    Returns (chunks, heading) where ``heading`` is a heading to carry to the
+    next page (or None). No heading text is silently discarded.
     """
     chunks = []
-    new_heading = heading
+    new_heading = None
 
     paragraphs = _split_paragraphs(text)
-    # Collect sentences, remembering the last heading on this page.
+    # Collect sentences, attaching any pending heading to the content that
+    # follows it. ``pending_heading`` starts as the heading carried from the
+    # previous page and is cleared once it has been prepended.
     units = []  # list of sentence texts
+    pending_heading = carried_heading
+
     for para in paragraphs:
         if "\n" not in para and _is_heading(para):
-            new_heading = para
+            # Heading: attach it to the content that follows on this page.
+            pending_heading = para
             continue
-        units.extend(_split_sentences(para))
+        for sentence in _split_sentences(para):
+            if pending_heading:
+                sentence = f"{pending_heading} {sentence}"
+                pending_heading = None
+            units.append(sentence)
 
-    # Prepend carried heading to the first unit so it survives the boundary.
-    if heading and units:
-        units[0] = f"{heading} {units[0]}"
+    # If a new heading was found with no following content on this page,
+    # carry it to the next page. Do not re-carry a heading we already used.
+    if pending_heading and pending_heading != carried_heading:
+        new_heading = pending_heading
+
+    # Prepend the heading carried from the previous page to the first chunk.
+    if carried_heading and units:
+        units[0] = f"{carried_heading} {units[0]}"
 
     buffer = ""
     for sentence in units:
@@ -284,18 +328,25 @@ def chunk_pages(pages, source, chunk_size=CHUNK_SIZE, overlap=OVERLAP):
     number. A sentence-aligned overlap (about 120-150 chars) is shared between
     consecutive chunks within a page, and the most recent section heading is
     carried into the first chunk of the next page to preserve context across
-    page boundaries.
+    page boundaries. Headings are attached to the content they introduce and
+    are never silently discarded.
     """
     chunks = []
     last_heading = None
+    last_page_num = None
     for page_num, text in pages:
         text = _clean(text)
         if not text:
             continue
+        last_page_num = page_num
         page_chunks, last_heading = _chunk_page_text(
             text, source, page_num, chunk_size, overlap, last_heading
         )
         chunks.extend(page_chunks)
+    # Emit any heading left dangling at the end of the document so it is
+    # never silently dropped.
+    if last_heading and last_page_num is not None:
+        chunks.append({"text": last_heading, "source": source, "page": last_page_num})
     return chunks
 
 
