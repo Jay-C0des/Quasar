@@ -527,7 +527,7 @@ def _clean(raw, message, ui_style):
         #-based parsing via fallback_plan rather than returning an incomplete
         # or corrupted plan.
         return {"intent": "answer", "topics": [], "retrieval_queries": [message[:200]],
-                "style": "standard", "format_notes": "", "question_spec": None, "ro": True}
+                "style": "standard", "format_notes": "", "question_spec": None, "routed": True}
 
     plan_dict = plan.model_dump()
 

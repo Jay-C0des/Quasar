@@ -392,6 +392,21 @@ def build_question_prompt(question, hits, plan, history=None, validation_feedbac
         special_guidance.append(CREATE_LEVEL_MCQ_GUIDANCE)
     guidance_block = "\nSPECIAL BLOOM'S-LEVEL GUIDANCE:\n" + "\n\n".join(special_guidance) if special_guidance else ""
 
+    coverage_instruction = (
+            "Keep every question focused on the topic or topics explicitly requested by the student. "
+            "Use related passages in the same source only when they directly support the requested topic."
+        )
+
+        # Evidence-coverage instruction for mixed-topic requests
+    evidence_coverage_instruction = (
+    "Evaluate each requested topic, entity, comparison item, and sub-question independently "
+    "against the supplied source passages. If evidence supports some parts but not others, "
+    "answer every supported part fully and identify only the unsupported parts. Never refuse "
+    "the entire request solely because one component is unsupported. Do not invent facts "
+    "to complete a comparison. If no requested component has relevant support, use the normal "
+    "source-grounded refusal."
+    )
+
     if plan.get("unit_only_request"):
         coverage_instruction = (
             "The student requested practice from the entire unit without narrowing the topic. "
@@ -405,16 +420,6 @@ def build_question_prompt(question, hits, plan, history=None, validation_feedbac
         coverage_instruction = (
             "Keep every question focused on the topic or topics explicitly requested by the student. "
             "Use related passages in the same source only when they directly support the requested topic."
-        )
-
-        # Evidence-coverage instruction for mixed-topic requests
-        evidence_coverage_instruction = (
-            "Evaluate each requested topic, entity, comparison item, and sub-question independently "
-            "against the supplied source passages. If evidence supports some parts but not others, "
-            "answer every supported part fully and identify only the unsupported parts. Never refuse "
-            "the entire request solely because one component is unsupported. Do not invent facts "
-            "to complete a comparison. If no requested component has relevant support, use the normal "
-            "source-grounded refusal."
         )
 
     feedback_block = (
@@ -436,7 +441,10 @@ def build_question_prompt(question, hits, plan, history=None, validation_feedbac
 
     SOURCE-OF-TRUTH RULE:
 Use ONLY the supplied retrieved passages as the factual source. Do not use outside knowledge, and do not invent equations, values, definitions, properties, examples or principles absent from the passages. The history is context only and is never a factual source.
-    {attachment_rule}
+{attachment_rule}
+
+    RETRIEVED COURSE EVIDENCE:
+    {context}
 
 EXPLICIT STUDENT REQUIREMENTS (these take precedence over all general guidance):
 - Number of questions: exactly {spec['count']}.
