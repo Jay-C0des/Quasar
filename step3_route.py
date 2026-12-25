@@ -519,16 +519,10 @@ def _clean(raw, message, ui_style):
     empty string field but is no longer populated from Groq output."""
     if not isinstance(raw, dict):
         raw = {}
-
     try:
         plan = ExecutionPlan(**raw)
     except Exception:
-        # If the model output is completely malformed, fall back to keyword
-        #-based parsing via fallback_plan rather than returning an incomplete
-        # or corrupted plan.
-        return {"intent": "answer", "topics": [], "retrieval_queries": [message[:200]],
-                "style": "standard", "format_notes": "", "question_spec": None, "routed": True}
-
+        return None
     plan_dict = plan.model_dump()
 
     # Build the output plan, dropping deprecated format_notes from the public API
@@ -599,8 +593,10 @@ def plan_request(message, ui_style="auto", history=None):
                 response_format={"type": "json_object"},
             )
             raw = json.loads(resp.choices[0].message.content)
-            plan = _clean(raw, message, ui_style)
-            break
+            cleaned = _clean(raw, message, ui_style)
+            if cleaned is not None:
+                plan = cleaned
+                break
         except Exception as e:
             print(f"[router] attempt {attempt + 1} failed: {type(e).__name__}: {e}", flush=True)
             if "429" in str(e) or "401" in str(e):
@@ -608,10 +604,11 @@ def plan_request(message, ui_style="auto", history=None):
 
     if plan is None:
         print("[router] giving up, using the keyword fallback", flush=True)
+        global router_fallback_routings
         router_fallback_routings += 1
         plan = fallback_plan(ui_style, message, history)
-    else:
-        plan = apply_explicit_overrides(plan, message, history)
+
+    plan = apply_explicit_overrides(plan, message, history)
     spec = plan.get("question_spec") or {}
     print(
         f"[explicit signals] units={plan.get('explicit_units')} "
