@@ -7,6 +7,7 @@ import traceback
 import json
 from collections import defaultdict
 from fnmatch import filter
+from typing import Dict, List
 
 from dotenv import load_dotenv
 from flask import Flask, render_template, request, jsonify, send_file, g, make_response, has_app_context, abort
@@ -142,7 +143,7 @@ def is_rate_limited(ip, operation_type="text"):
     Returns (is_limited, retry_after_seconds).
     """
     now = time.time()
-    window_start = now - WINDOW
+    window_start = now - RATE_WINDOW
     
     if operation_type == "image":
         limit = IMAGE_RATE_LIMIT
@@ -165,7 +166,7 @@ def is_rate_limited(ip, operation_type="text"):
                 # Calculate retry_after: time until oldest entry exits the window
                 if log:
                     oldest_in_window = min(t for t in log if t > window_start)
-                    retry_after = max(0, int(WINDOW - (now - oldest_in_window)))
+                    retry_after = max(0, int(RATE_WINDOW - (now - oldest_in_window)))
                 else:
                     retry_after = 0
                 return True, retry_after
@@ -177,7 +178,7 @@ def is_rate_limited(ip, operation_type="text"):
         if recent_count >= RATE_LIMIT:
             if log:
                 oldest_in_window = min(t for t in log if t > window_start)
-                retry_after = max(0, int(WINDOW - (now - oldest_in_window)))
+                retry_after = max(0, int(RATE_WINDOW - (now - oldest_in_window)))
             else:
                 retry_after = 0
             return True, retry_after
@@ -783,30 +784,11 @@ def add_request_diagnostics(response):
     return response
 
 
-@app.route("/")
-def home():
-    response = make_response(render_template(
-        "index.html",
-        models=ALLOWED_MODELS,
-        model_groups=ui_model_groups(),
-        model_registry_json=registry_for_frontend(),
-        default_model=DEFAULT_MODEL,
-        build_id=BUILD_ID,
-    ))
-    _set_no_cache_headers(response)
     return response
 
 
-@app.route("/sources")
-def sources():
-    return jsonify({"sources": list_sources(), "request_id": getattr(g, "request_id", None)})
 
 
-@app.route("/healthz")
-def healthz():
-    """Lightweight health check reporting application and index status.
-    Never exposes API keys, environment variables or filesystem paths."""
-    # Re-read current index status (in case it changed)
     current_status = _validate_index()
 
     # Build response - never expose secrets or raw paths
@@ -882,7 +864,7 @@ def page_image():
                 f"(1-{len(doc)})",
                 flush=True,
             )
-            return "page out of range", 44
+            return "page out of range", 400
         pix = doc[page_num - 1].get_pixmap(dpi=110)
         png = pix.tobytes("png")
         if not png or not png.startswith(b"\x89PNG"):
