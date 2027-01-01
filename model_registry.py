@@ -60,6 +60,8 @@ class ModelSpec:
         "default_thinking_level",
         "supports_generate_content",
         "enabled_ui",
+        "capability_tier",
+        "fallback_eligible",
     )
 
     def __init__(
@@ -75,6 +77,8 @@ class ModelSpec:
         default_thinking_level: str,
         supports_generate_content: bool = True,
         enabled_ui: bool = True,
+        capability_tier: int = 2,
+        fallback_eligible: bool = True,
     ) -> None:
         self.api_id = api_id
         self.display_name = display_name
@@ -87,6 +91,8 @@ class ModelSpec:
         self.default_thinking_level = default_thinking_level
         self.supports_generate_content = supports_generate_content
         self.enabled_ui = enabled_ui
+        self.capability_tier = capability_tier
+        self.fallback_eligible = fallback_eligible
 
     def as_dict(self) -> Dict[str, object]:
         return {
@@ -101,6 +107,8 @@ class ModelSpec:
             "default_thinking_level": self.default_thinking_level,
             "supports_generate_content": self.supports_generate_content,
             "enabled_ui": self.enabled_ui,
+            "capability_tier": self.capability_tier,
+            "fallback_eligible": self.fallback_eligible,
         }
 
 
@@ -124,6 +132,7 @@ MODELS: Dict[str, ModelSpec] = {
         image_input=True,
         thinking_levels=[THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH],
         default_thinking_level=THINKING_MEDIUM,
+        capability_tier=3,
     ),
     # Gemini 3 family (preserved).  The lite models are treated as text-only by
     # the visual system; the flash models are multimodal.
@@ -137,6 +146,7 @@ MODELS: Dict[str, ModelSpec] = {
         image_input=True,
         thinking_levels=[THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH],
         default_thinking_level=THINKING_MEDIUM,
+        capability_tier=2,
     ),
     "gemini-3.6-flash": ModelSpec(
         api_id="gemini-3.6-flash",
@@ -159,6 +169,7 @@ MODELS: Dict[str, ModelSpec] = {
         image_input=False,
         thinking_levels=[THINKING_MINIMAL, THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH],
         default_thinking_level=THINKING_MINIMAL,
+        capability_tier=1,
     ),
     "gemini-3.1-flash-lite": ModelSpec(
         api_id="gemini-3.1-flash-lite",
@@ -170,6 +181,7 @@ MODELS: Dict[str, ModelSpec] = {
         image_input=False,
         thinking_levels=[THINKING_MINIMAL, THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH],
         default_thinking_level=THINKING_MINIMAL,
+        capability_tier=1,
     ),
 }
 
