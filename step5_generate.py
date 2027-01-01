@@ -810,7 +810,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
     """
     requested_sources = plan.get("explicit_sources") or ([source] if source else None)
     selected_model = model or GEN_MODEL
-    min_tier = classify_complexity(question, history) if AUTO_ROUTING else (getattr(reg.get_model(selected_model), "capability_tier", 2) or 2)
+    min_tier = classify_complexity(question, history) if (AUTO_ROUTING and not model) else (getattr(reg.get_model(selected_model), "capability_tier", 2) or 2)
     has_attachments = bool(files)
 
     if plan["intent"] == "summarize_all_documents":

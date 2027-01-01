@@ -80,6 +80,8 @@ def classify_error(exc):
         code = None
     if getattr(exc, "image_incompatible", False):
         return "image_incompatible"
+    if getattr(exc, "empty_response", False):
+        return "empty"
     if code == 429 or "429" in msg or "rate" in msg:
         return "rate_limit"
     if code == 503 or "503" in msg or "unavailable" in msg or "overload" in msg:
@@ -152,25 +154,30 @@ def fallback_chain(min_tier, requested_model=None, has_images=False):
 
     result = []
     seen = set()
-    for mid in chain:
-        spec = MODELS.get(mid)
-        if not spec:
-            continue
-        if not getattr(spec, "fallback_eligible", True) and mid != requested_model:
-            continue
-        if not getattr(spec, "supports_generate_content", True):
-            continue
-        ct = getattr(spec, "capability_tier", None)
-        if ct is not None and ct < min_tier:
-            continue
-        if has_images and not supports_images(mid):
-            continue
-        if not is_healthy(mid):
-            continue
-        if mid in seen:
-            continue
-        seen.add(mid)
-        result.append(mid)
+    for pass_health in (True, False):
+        result = []
+        seen = set()
+        for mid in chain:
+            spec = MODELS.get(mid)
+            if not spec:
+                continue
+            if not getattr(spec, "fallback_eligible", True) and mid != requested_model:
+                continue
+            if not getattr(spec, "supports_generate_content", True):
+                continue
+            ct = getattr(spec, "capability_tier", None)
+            if ct is not None and ct < min_tier:
+                continue
+            if has_images and not supports_images(mid):
+                continue
+            if pass_health and not is_healthy(mid):
+                continue
+            if mid in seen:
+                continue
+            seen.add(mid)
+            result.append(mid)
+        if result:
+            break
     return result
 
 
