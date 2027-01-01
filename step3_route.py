@@ -1,7 +1,10 @@
 import json
 import os
 import re
+import time
 from dotenv import load_dotenv
+from pydantic import BaseModel, Field, validator
+from typing import List, Optional, Literal
 
 try:
     from groq import Groq
@@ -14,12 +17,19 @@ load_dotenv()
 
 ROUTER_MODEL = os.getenv("GROQ_ROUTER_MODEL", "openai/gpt-oss-20b")
 
-BLOOM_LEVELS = ["remember", "understand", "apply", "analyze", "evaluate", "create"]
+# Configurable router output-token cap.  Default ~900 tokens; bounds-checked at load time.
+ROUTER_MAX_TOKENS = int(os.getenv("GROQ_ROUTER_MAX_TOKENS", "900"))
+ROUTER_MAX_TOKENS = max(100, min(ROUTER_MAX_TOKENS, 2500))
+
+# Observability: track router performance and failures
+router_latency_total = 0.0
+router_fallback_routings = 0
 QUESTION_TYPES = ["mcq", "short", "long", "numerical", "derivation"]
 ROUTER_STYLES = ["standard", "eli5", "summary", "exam", "diagram"]
 EXPLICIT_STYLES = ["standard", "eli5", "summary", "quiz", "exam", "diagram", "custom"]
 
 BLOOM_NUM_TO_NAME = {1: "remember", 2: "understand", 3: "apply", 4: "analyze", 5: "evaluate", 6: "create"}
+BLOOM_LEVELS = {"remember", "understand", "apply", "analyze", "evaluate", "create"}
 
 # Unit number -> exact indexed filename. Keep this in sync with what /sources actually returns.
 UNIT_SOURCE_MAP = {
@@ -33,6 +43,95 @@ UNIT_SOURCE_MAP = {
 
 ALL_DOCUMENT_SUMMARY_RE = re.compile(r"\b(summar(y|ize|ise|izing|ising)|overview|topic overview)\b", re.IGNORECASE)
 ALL_DOCUMENT_SCOPE_RE = re.compile(r"\b(all|every|each|across)\b.{0,35}\b(pdf|pdfs|documents?|files|course notes)\b|\b(pdf|pdfs|documents?|files|course notes)\b.{0,35}\b(all|every|each)\b", re.IGNORECASE)
+
+def is_all_documents_summary(message):
+    """Detect explicit requests to summarize the whole indexed PDF collection."""
+    text = str(message or "").strip()
+    return bool(ALL_DOCUMENT_SUMMARY_RE.search(text) and ALL_DOCUMENT_SCOPE_RE.search(text))
+
+
+class QuestionSpec(BaseModel):
+    """Strongly validated question specification extracted from Groq's JSON plan."""
+
+    count: int = Field(default=5, ge=1, le=15)
+    bloom_levels: List[str] = Field(default=["remember", "understand", "apply", "analyze", "evaluate", "create"])
+    question_types: List[str] = Field(default=["mcq", "short"])
+    difficulty: str = Field(default="medium")
+
+    @validator("count")
+    def clamp_count(cls, v):
+        return max(1, min(int(v), 15))
+
+    @validator("bloom_levels", pre=True)
+    def normalize_bloom_levels(cls, v):
+        if isinstance(v, str):
+            return [b.strip() for b in v.split(",")]
+        if isinstance(v, list):
+            return [b for b in v if b in BLOOM_LEVELS]
+        return list(BLOOM_LEVELS)
+
+    @validator("question_types", pre=True)
+    def normalize_question_types(cls, v):
+        if isinstance(v, str):
+            return [t.strip() for t in v.split(",")]
+        if isinstance(v, list):
+            return [t for t in v if t in QUESTION_TYPES]
+        return ["mcq", "short"]
+
+    @validator("bloom_levels")
+    def validate_bloom_levels(cls, v):
+        valid = {b for b in v if b in BLOOM_LEVELS}
+        if not valid:
+            return BLOOM_LEVELS
+        return list(valid)
+
+    @validator("question_types")
+    def validate_question_types(cls, v):
+        valid = {t for t in v if t in QUESTION_TYPES}
+        if not valid:
+            return ["mcq", "short"]
+        return list(valid)
+
+
+class ExecutionPlan(BaseModel):
+    """Strongly validated execution plan from the Groq router.
+
+    This schema replaces loose dict parsing with typed, constrained fields.
+    Unknown fields are silently dropped; missing fields use safe defaults.
+    format_notes is retained as a deprecated empty string field for backward
+    compatibility but is no longer populated from Groq output.
+    """
+
+    intent: Literal["answer", "generate_questions", "summarize_all_documents"]
+    topics: List[str] = Field(default_factory=list)
+    retrieval_queries: List[str] = Field(default_factory=list)
+    style: str = "standard"
+    format_notes: str = Field(default="", description="Deprecated: no longer populated from Groq")
+    question_spec: Optional[QuestionSpec] = None
+
+    @validator("intent")
+    def normalize_intent(cls, v):
+        if v not in ("answer", "generate_questions", "summarize_all_documents"):
+            return "answer"
+        return v
+
+    @validator("topics", pre=True)
+    def clamp_topics(cls, v):
+        return [str(t).strip()[:60] for t in v][:3] if v else []
+
+    @validator("retrieval_queries", pre=True)
+    def clamp_queries(cls, v):
+        return [str(q).strip()[:200] for q in v][:3] if v else []
+
+    @validator("style")
+    def valid_style(cls, v):
+        return v if v in ROUTER_STYLES else "standard"
+
+    @validator("format_notes", pre=True)
+    def deprecated_format_notes(cls, v):
+        """Deprecated: retained for backward compatibility, always empty string."""
+        return ""
+
 
 def is_all_documents_summary(message):
     """Detect explicit requests to summarize the whole indexed PDF collection."""
@@ -65,7 +164,6 @@ Fields:
 - "topics": list of 1 to 3 short physics topic names mentioned or implied.
 - "retrieval_queries": list of 1 to 3 self-contained search queries for finding passages in the course notes. Fix typos, expand abbreviations, replace pronouns, one query per distinct topic.
 - "style": one of "standard", "eli5", "summary", "exam", "diagram". Use "standard" unless the message clearly asks for another.
-- "format_notes": every formatting, structure, layout or tone instruction in the student's newest message, copied word for word with all details (for example number of columns, column labels, word limits, language). Never summarize or shorten it. Use "" if there is none.
 - "question_spec": null unless intent is "generate_questions". Then an object with:
     "count": integer 1 to 15 (default 5),
     "bloom_levels": subset of ["remember","understand","apply","analyze","evaluate","create"] (default: all six),
@@ -417,51 +515,54 @@ def _pick(values, allowed):
 
 
 def _clean(raw, message, ui_style):
-    """Never trust the model's JSON: validate and clamp every field."""
+    """Never trust the model's JSON: validate and clamp every field using the
+    Pydantic ExecutionPlan schema. format_notes is retained as a deprecated
+    empty string field but is no longer populated from Groq output."""
     if not isinstance(raw, dict):
         raw = {}
+    try:
+        plan = ExecutionPlan(**raw)
+    except Exception:
+        return None
+    plan_dict = plan.model_dump()
 
-    intent = raw.get("intent")
-    if intent not in ("answer", "generate_questions", "summarize_all_documents"):
-        intent = "answer"
-
-    queries = raw.get("retrieval_queries")
-    queries = [str(q).strip()[:200] for q in queries if str(q).strip()][:3] if isinstance(queries, list) else []
-    if not queries:
-        queries = [message[:200]]
-
-    topics = raw.get("topics")
-    topics = [str(t).strip()[:60] for t in topics if str(t).strip()][:3] if isinstance(topics, list) else []
-
-    style = raw.get("style") if raw.get("style") in ROUTER_STYLES else "standard"
-    if ui_style in EXPLICIT_STYLES:
-        style = ui_style
-
-    plan = {
-        "intent": intent,
-        "topics": topics,
-        "retrieval_queries": queries,
-        "style": style,
-        "format_notes": str(raw.get("format_notes") or "")[:500],
-        "question_spec": None,
+    # Build the output plan, dropping deprecated format_notes from the public API
+    # but preserving it internally as an empty string for backward compatibility.
+    out = {
+        "intent": plan_dict["intent"],
+        "topics": plan_dict["topics"],
+        "retrieval_queries": plan_dict["retrieval_queries"],
+        "style": plan_dict["style"],
+        "format_notes": "",  # deprecated: always empty
         "routed": True,
     }
 
-    if intent == "generate_questions":
-        spec = raw.get("question_spec")
-        spec = spec if isinstance(spec, dict) else {}
-        try:
-            count = int(spec.get("count", 5))
-        except (TypeError, ValueError):
-            count = 5
-        difficulty = spec.get("difficulty")
-        plan["question_spec"] = {
-            "count": max(1, min(count, 15)),
-            "bloom_levels": _pick(spec.get("bloom_levels"), BLOOM_LEVELS) or BLOOM_LEVELS,
-            "question_types": _pick(spec.get("question_types"), QUESTION_TYPES) or ["mcq", "short"],
-            "difficulty": difficulty if difficulty in ("easy", "medium", "hard") else "medium",
+    # Explicit UI style override takes precedence over router inference
+    if ui_style in EXPLICIT_STYLES:
+        out["style"] = ui_style
+
+    if plan_dict["intent"] == "generate_questions":
+        spec = plan_dict.get("question_spec")
+        if spec is None:
+            spec = {}
+        # Use the strongly validated QuestionSpec if present, otherwise fall back
+        # to default values clamped by the schema.
+        if isinstance(spec, dict):
+            qs = QuestionSpec(**spec)
+            spec_dict = qs.model_dump()
+        else:
+            spec_dict = QuestionSpec().model_dump()
+
+        out["question_spec"] = {
+            "count": spec_dict.get("count", 5),
+            "bloom_levels": spec_dict.get("bloom_levels", BLOOM_LEVELS),
+            "question_types": spec_dict.get("question_types", ["mcq", "short"]),
+            "difficulty": spec_dict.get("difficulty", "medium"),
         }
-    return plan
+    else:
+        out["question_spec"] = None
+
+    return out
 
 
 def plan_request(message, ui_style="auto", history=None):
@@ -488,13 +589,15 @@ def plan_request(message, ui_style="auto", history=None):
                     {"role": "user", "content": json.dumps(payload)},
                 ],
                 temperature=0,
-                max_tokens=2500,
+                max_tokens=ROUTER_MAX_TOKENS,
                 reasoning_effort="low",
                 response_format={"type": "json_object"},
             )
             raw = json.loads(resp.choices[0].message.content)
-            plan = _clean(raw, message, ui_style)
-            break
+            cleaned = _clean(raw, message, ui_style)
+            if cleaned is not None:
+                plan = cleaned
+                break
         except Exception as e:
             print(f"[router] attempt {attempt + 1} failed: {type(e).__name__}: {e}", flush=True)
             if "429" in str(e) or "401" in str(e):
@@ -502,6 +605,8 @@ def plan_request(message, ui_style="auto", history=None):
 
     if plan is None:
         print("[router] giving up, using the keyword fallback", flush=True)
+        global router_fallback_routings
+        router_fallback_routings += 1
         plan = fallback_plan(ui_style, message, history)
 
     plan = apply_explicit_overrides(plan, message, history)

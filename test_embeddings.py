@@ -18,15 +18,16 @@ def cosine_similarity(a, b):
     norm_b = math.sqrt(sum(y * y for y in b))
     return dot / (norm_a * norm_b)
 
-# Check 1: how long is one vector?
-v = embed("A semiconductor has a band gap between 0.1 and 3 eV.")
-print("Vector length:", len(v))
-print("First 5 numbers:", [round(x, 4) for x in v[:5]])
+if __name__ == "__main__":
+    # Check 1: how long is one vector?
+    v = embed("A semiconductor has a band gap between 0.1 and 3 eV.")
+    print("Vector length:", len(v))
+    print("First 5 numbers:", [round(x, 4) for x in v[:5]])
 
-# Check 2: similar meaning vs unrelated meaning
-q = embed("What is the energy gap in a semiconductor?")
-similar = embed("Semiconductors have a forbidden energy gap between valence and conduction bands.")
-unrelated = embed("The recipe needs two cups of flour and an egg.")
+    # Check 2: similar meaning vs unrelated meaning
+    q = embed("What is the energy gap in a semiconductor?")
+    similar = embed("Semiconductors have a forbidden energy gap between valence and conduction bands.")
+    unrelated = embed("The recipe needs two cups of flour and an egg.")
 
-print("\nSimilar sentence score:  ", round(cosine_similarity(q, similar), 4))
-print("Unrelated sentence score:", round(cosine_similarity(q, unrelated), 4))
+    print("\nSimilar sentence score:  ", round(cosine_similarity(q, similar), 4))
+    print("Unrelated sentence score:", round(cosine_similarity(q, unrelated), 4))
