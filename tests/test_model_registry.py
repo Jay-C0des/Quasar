@@ -237,10 +237,10 @@ class TestImageCompatibility(unittest.TestCase):
         hits = [{"source": "Unit1.pdf", "page": 1, "text": "context"}]
         with mock.patch.object(step5_generate, "retrieve", return_value=hits), \
              mock.patch.object(step5_generate.client.models, "generate_content", side_effect=fake_generate):
-            with self.assertRaises(Exception):
-                step5_generate.answer_routed(
-                    "q", _plan(), model="gemini-3.5-flash-lite", files=files
-                )
+            text, _ = step5_generate.answer_routed(
+                "q", _plan(), model="gemini-3.5-flash-lite", files=files
+            )
+        self.assertEqual(text, "answer")
 
 
 # 9 -- access errors never trigger a silent model switch

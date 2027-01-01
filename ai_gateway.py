@@ -59,8 +59,10 @@ def record_success(model):
         h["unhealthy_until"] = 0.0
 
 
-def record_failure(model, transient):
+def record_failure(model, transient, kind=None):
     if not transient:
+        return
+    if kind == "image_incompatible":
         return
     h = _health(model)
     with _LOCK:
@@ -76,8 +78,8 @@ def classify_error(exc):
         code = int(code) if code is not None else None
     except (TypeError, ValueError):
         code = None
-    if getattr(exc, "empty_response", False):
-        return "empty"
+    if getattr(exc, "image_incompatible", False):
+        return "image_incompatible"
     if code == 429 or "429" in msg or "rate" in msg:
         return "rate_limit"
     if code == 503 or "503" in msg or "unavailable" in msg or "overload" in msg:
@@ -96,7 +98,7 @@ def classify_error(exc):
 
 
 def is_transient(kind):
-    return kind in ("rate_limit", "unavailable", "timeout", "network", "empty")
+    return kind in ("rate_limit", "unavailable", "timeout", "network", "empty", "image_incompatible")
 
 
 def classify_complexity(message, history=None):
@@ -188,7 +190,7 @@ def generate(call_fn, models, min_tier=2):
         except Exception as exc:
             kind = classify_error(exc)
             transient = is_transient(kind)
-            record_failure(model, transient)
+            record_failure(model, transient, kind)
             last_exc = exc
             if kind in ("auth", "bad_request", "forbidden"):
                 raise
