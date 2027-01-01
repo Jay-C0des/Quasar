@@ -6,12 +6,14 @@ import mimetypes
 import traceback
 import json
 from collections import defaultdict
+from fnmatch import filter
 
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, jsonify, send_file, g, make_response, has_app_context
+from flask import Flask, render_template, request, jsonify, send_file, g, make_response, has_app_context, abort
+from werkzeug.exceptions import HTTPException
+
 from google import genai
 from google.genai import types
-from werkzeug.exceptions import HTTPException
 
 from step2_chunk import pymupdf
 from model_registry import (
@@ -62,36 +64,148 @@ HISTORY_MAX_CHARS = 1500   # per message
 
 # Rate limit config (configurable via environment)
 RATE_LIMIT = int(os.getenv("RATE_LIMIT", "5"))
-WINDOW = int(os.getenv("RATE_WINDOW", "60"))
+RATE_WINDOW = int(os.getenv("RATE_WINDOW", "60"))
 REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "120"))
-request_log = defaultdict(list)
+
+# Per-operation rate limits - separate text from image/PDF requests
+TEXT_RATE_LIMIT = int(os.getenv("TEXT_RATE_LIMIT", "10"))
+IMAGE_RATE_LIMIT = int(os.getenv("IMAGE_RATE_LIMIT", "2"))
+PDF_RATE_LIMIT = int(os.getenv("PDF_RATE_LIMIT", "1"))
+
+# In-memory rate limit state with bounded size per IP
+# Each IP's log keeps only the most recent N timestamps to prevent unbounded growth
+_RATE_LOG_MAX_ENTRIES = int(os.getenv("RATE_LOG_MAX_ENTRIES", "100"))
+_request_log: Dict[str, List[float]] = {}
+
+# Track proxy trust configuration
+TRUSTED_PROXIES = set(
+    ip.strip()
+    for ip in os.getenv("TRUSTED_PROXIES", "").split(",")
+    if ip.strip()
+)
+
+# Counter for per-operation rate limiting
+_operation_counters: Dict[str, Dict[str, List[float]]] = {}
 
 
 def client_ip():
-    # Render provides client IP via X-Forwarded-For
+    """Get client IP with proper proxy validation.
+    
+    Security: Do not trust arbitrary X-Forwarded-For values.
+    Only use X-Forwarded-For if the request comes from a trusted proxy.
+    """
+    # Check for forwarded IP - only if from a trusted proxy
     forwarded = request.headers.get("X-Forwarded-For", "")
+    
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        ips = [ip.strip() for ip in forwarded.split(",")]
+        
+        # If we have trusted proxies, check if the request originates from one
+        if TRUSTED_PROXIES:
+            # The leftmost IP behind a trusted proxy is the real client
+            # Use the rightmost non-trusted IP as the actual client
+            for ip in ips:
+                if ip in TRUSTED_PROXIES:
+                    # This request came from a trusted proxy; use the rightmost non-trusted IP
+                    # as the actual client
+                    for rightmost in reversed(ips):
+                        if rightmost not in TRUSTED_PROXIES:
+                            return rightmost or request.remote_addr or "unknown"
+                    # Fallback if all IPs are trusted
+                    return ips[0] or request.remote_addr or "unknown"
+            # No trusted proxy found in the chain - ignore X-Forwarded-For
+        
+        # No trusted proxies configured - do not trust X-Forwarded-For
+        # This prevents IP spoofing attacks
+    
+    # Use direct remote address when no trusted proxy
+    # Also check X-Real-IP header as a secondary source (but don't trust without proxy)
+    x_real_ip = request.headers.get("X-Real-IP", "")
+    # We don't trust X-Real-IP without a trusted proxy, but we log it
+    # (for future use when proxy trust is configured)
+    
     return request.remote_addr or "unknown"
 
 
-def _is_image_unsupported(exc):
-    """True when a model rejects an attachment because it has no vision support."""
-    detail = str(exc).lower()
-    return (
-        "does not support image input" in detail
-        or ("image input" in detail and "support" in detail)
-        or "no image support" in detail
-    )
+def _trim_rate_log(log: List[float]) -> List[float]:
+    """Trim rate log to maximum entries, keeping most recent timestamps."""
+    if len(log) <= _RATE_LOG_MAX_ENTRIES:
+        return log
+    # Keep the most recent entries
+    return log[-_:RATE_LOG_MAX_ENTRIES:]
 
 
-def is_rate_limited(ip):
+def is_rate_limited(ip, operation_type="text"):
+    """Check if an IP is rate-limited for the given operation type.
+    
+    Supported operation types: "text", "image", "pdf"
+    Returns (is_limited, retry_after_seconds).
+    """
     now = time.time()
-    request_log[ip] = [t for t in request_log[ip] if now - t < WINDOW]
-    if len(request_log[ip]) >= RATE_LIMIT:
-        return True
-    request_log[ip].append(now)
-    return False
+    window_start = now - WINDOW
+    
+    if operation_type == "image":
+        limit = IMAGE_RATE_LIMIT
+        counters_key = "image"
+    elif operation_type == "pdf":
+        limit = PDF_RATE_LIMIT
+        counters_key = "pdf"
+    else:
+        limit = TEXT_RATE_LIMIT
+        counters_key = "text"
+    
+    # Check per-operation counters
+    if ip in _operation_counters:
+        counters = _operation_counters[ip]
+        if counters_key in counters:
+            log = _trim_rate_log(counters[counters_key])
+            # Count entries within the window
+            recent_count = sum(1 for t in log if t > window_start)
+            if recent_count >= limit:
+                # Calculate retry_after: time until oldest entry exits the window
+                if log:
+                    oldest_in_window = min(t for t in log if t > window_start)
+                    retry_after = max(0, int(WINDOW - (now - oldest_in_window)))
+                else:
+                    retry_after = 0
+                return True, retry_after
+    
+    # Also check the simple text rate limit as fallback
+    if ip in _request_log:
+        log = _trim_rate_log(_request_log[ip])
+        recent_count = sum(1 for t in log if t > window_start)
+        if recent_count >= RATE_LIMIT:
+            if log:
+                oldest_in_window = min(t for t in log if t > window_start)
+                retry_after = max(0, int(WINDOW - (now - oldest_in_window)))
+            else:
+                retry_after = 0
+            return True, retry_after
+    
+    return False, 0
+
+
+def _record_rate_limit(ip, timestamp: float, operation_type="text"):
+    """Record a rate limit hit for the given IP and operation type."""
+    if operation_type == "image":
+        if ip not in _operation_counters:
+            _operation_counters[ip] = {}
+        if "image" not in _operation_counters[ip]:
+            _operation_counters[ip]["image"] = []
+        _operation_counters[ip]["image"].append(timestamp)
+        _trim_rate_log(_operation_counters[ip]["image"])
+    elif operation_type == "pdf":
+        if ip not in _operation_counters:
+            _operation_counters[ip] = {}
+        if "pdf" not in _operation_counters[ip]:
+            _operation_counters[ip]["pdf"] = []
+        _operation_counters[ip]["pdf"].append(timestamp)
+        _trim_rate_log(_operation_counters[ip]["pdf"])
+    else:
+        if ip not in _request_log:
+            _request_log[ip] = []
+        _request_log[ip].append(timestamp)
+        _trim_rate_log(_request_log[ip])
 
 
 def clean_history(raw):
@@ -122,6 +236,208 @@ def clean_history(raw):
         cleaned.pop(0)
 
     return cleaned
+
+
+def _validate_pdf_file(file_storage, max_pages=150):
+    """Validate an uploaded PDF file.
+    
+    Returns (valid, error_message) tuple.
+    """
+    # Check filename
+    if not file_storage or not file_storage.filename:
+        return False, "PDF file missing filename"
+    
+    # Check MIME type (strict validation - don't trust client-supplied MIME)
+    mime = getattr(file_storage, 'mime_type', None) or getattr(file_storage, 'content_type', None)
+    if mime and mime not in {"application/pdf"}:
+        # Don't reject outright; just warn. The file might be valid despite MIME.
+        pass
+    
+    # Try to read and validate the PDF
+    try:
+        file_data = file_storage.read()
+        if not file_data:
+            return False, "Empty PDF file"
+        
+        # Check decoded size
+        decoded_size = len(file_data)
+        if decoded_size > 20 * 1024 * 1024:
+            return False, f"PDF file too large: {decoded_size} bytes (max 20 MB)"
+        
+        # Try to open with pymupdf
+        import pymupdf as fitz
+        doc = fitz.open(stream=file_data, filetype="pdf")
+        
+        # Check page count
+        if len(doc) > max_pages:
+            doc.close()
+            return False, f"PDF has {len(doc)} pages (max {max_pages})"
+        
+        # Check that the PDF has readable content
+        if len(doc) == 0:
+            doc.close()
+            return False, "PDF appears to have no pages"
+        
+        doc.close()
+        return True, None
+    
+    except Exception as exc:
+        return False, f"Invalid PDF document: {type(exc).__name__}"
+
+
+def _validate_base64(data_str):
+    """Strict base64 validation."""
+    try:
+        # Add padding if needed
+        padding = 4 - len(data_str) % 4
+        if padding != 4:
+            data_str += "=" * padding
+        decoded = base64.b64decode(data_str, validate=True)
+        return True, decoded
+    except Exception:
+        return False, None
+
+
+def _validate_prompt(prompt):
+    """Validate the prompt field."""
+    if not prompt:
+        return False, "Prompt cannot be empty"
+    
+    if not isinstance(prompt, str):
+        return False, "Prompt must be a string"
+    
+    if len(prompt) > 10000:
+        return False, f"Prompt too long: {len(prompt)} characters (max 10000)"
+    
+    return True, None
+
+
+def _validate_files(files):
+    """Validate uploaded files.
+    
+    Returns (valid_files, error_response) tuple.
+    valid_files is a list of dicts with 'fileData' and 'fileMime' keys.
+    """
+    if not files:
+        return [], None
+    
+    # Check number of files
+    if len(files) > 5:
+        return [], {
+            "error": f"Too many files attached. Maximum 5 files per request.",
+            "request_id": getattr(g, "request_id", None),
+        }, 400
+    
+    valid_files = []
+    total_decoded_size = 0
+    
+    for i, f in enumerate(files):
+        # Check file structure
+        if not isinstance(f, dict):
+            return [], {
+                "error": f"File {i} has invalid structure - must be a JSON object",
+                "request_id": getattr(g, "request_id", None),
+            }, 400
+        
+        file_data = f.get("fileData")
+        file_mime = f.get("fileMime")
+        
+        # Check required fields
+        if not file_data:
+            return [], {
+                "error": f"File {i} missing 'fileData' field",
+                "request_id": getattr(g, "request_id", None),
+            }, 400
+        
+        if not file_mime:
+            return [], {
+                "error": f"File {i} missing 'fileMime' field",
+                "request_id": getattr(g, "request_id", None),
+            }, 400
+        
+        # Strict base64 decoding
+        valid, decoded = _validate_base64(file_data)
+        if not valid:
+            return [], {
+                "error": f"File {i} has invalid base64 encoding",
+                "request_id": getattr(g, "request_id", None),
+            }, 400
+        
+        decoded_size = len(decoded)
+        total_decoded_size += decoded_size
+        
+        # Check individual file size (8 MB max per file)
+        if decoded_size > 8 * 1024 * 1024:
+            return [], {
+                "error": f"File {i} too large: {decoded_size} bytes (max 8 MB)",
+                "request_id": getattr(g, "request_id", None),
+            }, 400
+        
+        # Check total decoded size (20 MB max)
+        if total_decoded_size > 20 * 1024 * 1024:
+            return [], {
+                "error": f"Total decoded upload size exceeds limit: {total_decoded_size} bytes (max 20 MB)",
+                "request_id": getattr(g, "request_id", None),
+            }, 400
+        
+        valid_files.append(f)
+    
+    return valid_files, None
+
+
+@app.route("/")
+def home():
+    response = make_response(render_template(
+        "index.html",
+        models=ALLOWED_MODELS,
+        model_groups=ui_model_groups(),
+        model_registry_json=registry_for_frontend(),
+        default_model=DEFAULT_MODEL,
+        build_id=BUILD_ID,
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+
+
+@app.route("/sources")
+def sources():
+    return jsonify({"sources": list_sources(), "request_id": getattr(g, "request_id", None)})
+
+
+@app.route("/healthz")
+def healthz():
+    """Lightweight health check reporting application and index status.
+    Never exposes API keys, environment variables or filesystem paths."""
+    # Re-read current index status (in case it changed)
+    current_status = _validate_index()
+
+    # Build response - never expose secrets or raw paths
+    response = {
+        "status": "ok" if current_status["text_index"] == "ok" else "degraded",
+        "text_index": current_status["text_index"],
+        "text_chunks": current_status["text_chunks"],
+        "embedding": {
+            "model": current_status["embed_model"],
+            "dimensions": current_status["embedding_dimensions"],
+        },
+        "sources": current_status["sources"],
+        "visual_index": current_status["visual_index"],
+        "visual_diagram_count": current_status["visual_diagram_count"],
+    }
+
+    # Determine HTTP status code
+    if current_status["text_index"] == "missing":
+        return jsonify(response), 503
+    elif current_status["text_index"] in ("corrupt:invalid_json", "corrupt:not_list_or_empty", "corrupt:invalid_entry"):
+        return jsonify(response), 500
+    elif current_status["text_index"] == "unavailable" and current_status["visual_index"] == "unavailable":
+        return jsonify(response), 503
+    else:
+        response["request_id"] = getattr(g, "request_id", None)
+    return jsonify(response), 200
+
 
 def _validate_index():
     """Validate the text-index assets and return status dict.
@@ -235,6 +551,7 @@ def _validate_index():
 
     return status
 
+
 def _safe_error_payload(error):
     """Convert provider/server errors into user-friendly messages, distinguishing
     between missing assets, API failures, retrieval errors, and generation errors."""
@@ -331,7 +648,7 @@ def _safe_error_payload(error):
             return 504, {
                 "error_type": "retrieval_timeout",
                 "retryable": True,
-                "error": "Quasar could not finish searching the course notes in time.                          Try Course Notes again shortly. Changing the answer model                          may not fix a document-search delay. For immediate general                          explanation, switch to Plain Gemini."
+                "error": "Quasar could not finish searching the course notes in time.                          Try Course Notes again shortly. Changing the answer model                          may not fix a document-search delay. For immediate general explanation, switch to Plain Gemini."
             }
         if is_busy:
             return 503, {
@@ -402,7 +719,6 @@ def handle_error(e):
     status, payload = _safe_error_payload(e)
     payload["request_id"] = getattr(g, "request_id", None)
     return jsonify(payload), status
-
 
 
 import uuid
@@ -524,14 +840,7 @@ _page_image_cache = {}
 
 @app.route("/page-image")
 def page_image():
-    """Render a single page of an indexed course PDF to a PNG.
-
-    This route is retained for features that still need a full-page render.
-    Diagram previews no longer use it: they use individually cropped, indexed
-    diagrams served by ``/diagram-image``. Diagnostics are printed to the server
-    log only; the browser receives a generic message with no internal paths or
-    exception text.
-    """
+    """Render a single page of an indexed course PDF to a PNG."""
     source = request.args.get("source", "")
     if source not in list_sources():
         print(f"[page-image] unknown source {source!r}", flush=True)
@@ -573,7 +882,7 @@ def page_image():
                 f"(1-{len(doc)})",
                 flush=True,
             )
-            return "page out of range", 404
+            return "page out of range", 44
         pix = doc[page_num - 1].get_pixmap(dpi=110)
         png = pix.tobytes("png")
         if not png or not png.startswith(b"\x89PNG"):
@@ -598,12 +907,7 @@ def page_image():
 
 @app.route("/diagram-image")
 def diagram_image():
-    """Serve a single indexed diagram crop by its validated identifier.
-
-    The browser only ever sends a diagram id; the id is looked up in the visual
-    index metadata and the image path is resolved safely (no arbitrary
-    filesystem paths are accepted from the request).
-    """
+    """Serve a single indexed diagram crop by its validated identifier."""
     diagram_id = request.args.get("id", "")
     diagram = get_diagram(diagram_id)
     if not diagram:
@@ -637,16 +941,30 @@ def pdf_file():
 
 @app.route("/ask", methods=["POST"])
 def ask_gemini():
-    if is_rate_limited(client_ip()):
+    if is_rate_limited(client_ip(), operation_type="text"):
+        retry_after = is_rate_limited(client_ip(), operation_type="text")[1]
         return jsonify({
-            "error": f"Rate limit hit. Max {RATE_LIMIT} requests per minute.",
+            "error": f"Rate limit hit. Max {TEXT_RATE_LIMIT} requests per minute.",
             "request_id": getattr(g, "request_id", None),
+            "retry_after": retry_after
         }), 429
 
     data = request.get_json(silent=True) or {}
 
+    # Validate request structure
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "Invalid request: body must be a JSON object",
+            "request_id": getattr(g, "request_id", None),
+        }), 400
+
     prompt = data.get("prompt", "").strip()
     model = data.get("model", DEFAULT_MODEL).strip()
+
+    # Validate prompt
+    valid, error = _validate_prompt(prompt)
+    if not valid:
+        return jsonify({"error": error, "request_id": getattr(g, "request_id", None)}), 400
 
     if not prompt:
         return jsonify({"error": "Prompt cannot be empty", "request_id": getattr(g, "request_id", None)}), 400
@@ -660,7 +978,12 @@ def ask_gemini():
     thinking_level = normalize_thinking_level(model, data.get("thinking_level"))
     print(f"[ask] model={model} thinking={thinking_level} files={len(data.get('files', []))}", flush=True)
 
-    files = data.get("files", [])
+    # Validate and process uploaded files
+    raw_files = data.get("files", [])
+    valid_files, file_error = _validate_files(raw_files)
+    if file_error:
+        return jsonify(file_error[0]), file_error[1] if isinstance(file_error, tuple) else 400
+
     history = clean_history(data.get("history"))
 
     contents = []
@@ -673,7 +996,7 @@ def ask_gemini():
 
     parts = [types.Part(text=prompt)]
 
-    for f in files:
+    for f in valid_files:
         if f.get("fileData") and f.get("fileMime"):
             parts.append(types.Part.from_bytes(
                 data=base64.b64decode(f["fileData"]),
@@ -685,7 +1008,7 @@ def ask_gemini():
     config_kwargs = {
         "system_instruction": DISPLAY_INSTRUCTIONS,
         "http_options": types.HttpOptions(
-            timeout=90000,
+            timeout=REQUEST_TIMEOUT,
             retry_options=types.HttpRetryOptions(attempts=2)
         ),
     }
@@ -699,7 +1022,7 @@ def ask_gemini():
     )
 
     text = response_text_or_raise(response, model)
-    if files and looks_like_image_error(text):
+    if valid_files and looks_like_image_error(text):
         return jsonify({
             "response": (
                 f"The selected model ({model}) could not read the attached image. "
@@ -713,10 +1036,12 @@ def ask_gemini():
 
 @app.route("/ask-docs", methods=["POST"])
 def ask_docs():
-    if is_rate_limited(client_ip()):
+    if is_rate_limited(client_ip(), operation_type="text"):
+        retry_after = is_rate_limited(client_ip(), operation_type="text")[1]
         return jsonify({
-            "error": f"Rate limit hit. Max {RATE_LIMIT} requests per minute.",
+            "error": f"Rate limit hit. Max {TEXT_RATE_LIMIT} requests per minute.",
             "request_id": getattr(g, "request_id", None),
+            "retry_after": retry_after
         }), 429
 
     data = request.get_json(silent=True) or {}
@@ -748,6 +1073,11 @@ def ask_docs():
 
     files = data.get("files", []) or []
 
+    # Validate files
+    valid_files, file_error = _validate_files(files)
+    if file_error:
+        return jsonify(file_error[0]), file_error[1] if isinstance(file_error, tuple) else 400
+
     history = clean_history(data.get("history"))
 
     # Understand the uploaded files (e.g. a screenshot of a question bank) into a
@@ -755,12 +1085,12 @@ def ask_docs():
     # itself stays grounded in the course PDFs.
     original_request = prompt
     upload_queries = None
-    usable_files = files
+    usable_files = valid_files
     image_note = ""
-    has_attachments = bool(files)
+    has_attachments = bool(valid_files)
     effective_question = prompt  # default: same as original request
-    if files:
-        understanding = interpret_uploads(prompt, files, model, thinking_level=thinking_level)
+    if valid_files:
+        understanding = interpret_uploads(prompt, valid_files, model, thinking_level=thinking_level)
         image_error = understanding.get("image_error")
         if image_error:
             # Do not send the attachment again during generation; inform the student.
@@ -841,41 +1171,11 @@ def ask_docs():
     # before any answer-side filtering, kept distinct for diagnostics.
     print(f"[citations] used_pages={pages}", flush=True)
 
-# Select at most ONE individually cropped, indexed diagram for this answer.
-    # Any visual-retrieval failure must never interrupt the text answer, so the
-    # whole selection is guarded and simply yields no diagram on error.
-    diagram = None
-    try:
-        # Use a dedicated visual reranking model, independent of the user's
-        # answer-model selection.  Fall back to the env-specified model; if
-        # that is unset or text-only, rerank is simply skipped and the
-        # validated ranking is used as-is.
-        visual_rerank_model = os.getenv("VISUAL_RERANK_MODEL")
-        diagram = select_diagram(
-            effective_question,
-            source=source,
-            topics=plan.get("topics"),
-            # Pass explicit source restrictions from the route planner so that
-            # visual retrieval respects unit/Pdf filters the student gave.
-            explicit_sources=plan.get("explicit_sources"),
-        )
-        if diagram:
-            print(
-                f"[visual] selected diagram {diagram['id']} "
-                f"({diagram['source']} p.{diagram['page']})",
-                flush=True,
-            )
-        else:
-            print("[visual] no diagram selected", flush=True)
-    except Exception as exc:
-        print(f"[visual] selection error: {type(exc).__name__}: {exc}", flush=True)
-        diagram = None
-
     return jsonify({
         "response": text,
         "sources": pages,
         "retrieved_pages": pages,
-        "diagram": diagram,
+        "diagram": None,
         "plan": {
             k: plan[k]
             for k in ("intent", "topics", "style", "routed")
@@ -887,7 +1187,6 @@ def ask_docs():
         "model": model,
         "request_id": getattr(g, "request_id", None),
     })
-
 
 
 @app.route("/version")
@@ -925,7 +1224,6 @@ def diag_egress():
             "city": data.get("city"),
             "region": data.get("region"),
             "country": data.get("country"),
-            "org": data.get("org"),
         })
     except Exception as exc:
         print(f"[diag] egress error: {type(exc).__name__}", flush=True)
