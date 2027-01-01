@@ -14,6 +14,8 @@ from step4_retrieve import (
 )
 from google.genai import types
 
+import model_registry as reg
+from ai_gateway import generate as gw_generate, fallback_chain, classify_complexity, AUTO_ROUTING, FALLBACK_ENABLED
 from model_registry import (
     THINKING_LOW,
     default_model_id,
@@ -631,55 +633,49 @@ def _build_config(model, temperature, max_tokens, timeout, thinking_level=None,
 
 
 def _generate(prompt, model, temperature, max_tokens, timeout=50000, image_files=None,
-              thinking_level=None):
-    parts = [types.Part(text=prompt)]
-    for f in image_files or []:
-        if f.get("fileData") and f.get("fileMime"):
-            parts.append(types.Part.from_bytes(
-                data=base64.b64decode(f["fileData"]),
-                mime_type=f["fileMime"],
-            ))
-    t1 = time.time()
-    try:
-        response = client.models.generate_content(
-            model=model,
-            contents=[types.Content(role="user", parts=parts)],
-            config=_build_config(model, temperature, max_tokens, timeout,
-                                 thinking_level=thinking_level),
-        )
-    except Exception as exc:
-        # A text-only model cannot read the attachment: retry once without it so
-        # the student still gets an answer instead of a raw provider error.
-        if image_files and _is_image_unsupported(exc):
-            print(f"[generate] model cannot read images, retrying without attachments: {exc}", flush=True)
+              thinking_level=None, min_tier=None, history=None):
+    has_images = bool(image_files)
+    if min_tier is None:
+        min_tier = 2
+    if not FALLBACK_ENABLED:
+        models = [model]
+    else:
+        models = fallback_chain(min_tier, requested_model=model, has_images=has_images)
+        if not models:
+            models = [model]
+
+    def call_fn(m):
+        parts = [types.Part(text=prompt)]
+        for f in image_files or []:
+            if f.get("fileData") and f.get("fileMime"):
+                parts.append(types.Part.from_bytes(
+                    data=base64.b64decode(f["fileData"]),
+                    mime_type=f["fileMime"],
+                ))
+        try:
             response = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=_build_config(model, temperature, max_tokens, timeout,
+                model=m,
+                contents=[types.Content(role="user", parts=parts)],
+                config=_build_config(m, temperature, max_tokens, timeout,
                                      thinking_level=thinking_level),
             )
-        else:
-            raise
-    t2 = time.time()
-    # Record token usage and latency diagnostics
-    usage = _usage_dict(response)
-    prompt_char_count = len(prompt)
-    output_char_count = len(extract_response_text(response)) if extract_response_text(response) else 0
-    diagnostics = {
-        "model": model,
-        "prompt_latency_s": round(t2 - t1, 2),
-        "prompt_token_count": usage.get("prompt_token_count"),
-        "candidates_token_count": usage.get("candidates_token_count"),
-        "thoughts_token_count": usage.get("thoughts_token_count"),
-        "total_token_count": usage.get("total_token_count"),
-        "prompt_char_count": prompt_char_count,
-        "output_char_count": output_char_count,
-    }
-    # Store diagnostics for the caller to inspect (without side effects)
-    _last_generate_diagnostics = diagnostics
-    print(f"[timing] gemini: {t2-t1:.1f}s", flush=True)
-    print(f"[diag] gemini: {diagnostics}", flush=True)
-    return response_text_or_raise(response, model)
+        except Exception as exc:
+            if image_files and _is_image_unsupported(exc):
+                print(f"[generate] model cannot read images, retrying without attachments: {exc}", flush=True)
+                response = client.models.generate_content(
+                    model=m,
+                    contents=prompt,
+                    config=_build_config(m, temperature, max_tokens, timeout,
+                                         thinking_level=thinking_level),
+                )
+            else:
+                raise
+        return response_text_or_raise(response, m)
+
+    t1 = time.time()
+    text, used = gw_generate(call_fn, models, min_tier=min_tier)
+    print(f"[timing] gemini: {time.time()-t1:.1f}s model={used}", flush=True)
+    return text
 
 
 def _is_image_unsupported(exc):
@@ -821,6 +817,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
     """
     requested_sources = plan.get("explicit_sources") or ([source] if source else None)
     selected_model = model or GEN_MODEL
+    min_tier = classify_complexity(question, history) if AUTO_ROUTING else (getattr(reg.get_model(selected_model), "capability_tier", 2) or 2)
     has_attachments = bool(files)
 
     if plan["intent"] == "summarize_all_documents":
@@ -837,7 +834,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
         prompt = build_summary_prompt(question, hits, plan.get("format_notes", ""))
         try:
             text = _generate(prompt, selected_model, 0.3, 3000, timeout=90000, image_files=files,
-                             thinking_level=thinking_level)
+                             thinking_level=thinking_level, min_tier=min_tier)
         except Exception as exc:
             raise PipelineStageError("generation", exc) from exc
         return text, hits
@@ -881,7 +878,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
             # Always use the model selected in Settings. Do not silently switch to
             # a hardcoded question model that the student did not choose.
             text = _generate(prompt, selected_model, 0.35, 3500, timeout=120000, image_files=files,
-                             thinking_level=thinking_level)
+                             thinking_level=thinking_level, min_tier=min_tier)
 
             # A whole-unit sample may miss supporting sections. If the model
             # explicitly says the evidence is insufficient, expand once while
@@ -918,7 +915,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
                     prompt = build_question_prompt(question, hits, plan, history, has_attachments=has_attachments,
                                                      original_request=original_request or question)
                     text = _generate(prompt, selected_model, 0.35, 3500, timeout=120000, image_files=files,
-                                     thinking_level=thinking_level)
+                                     thinking_level=thinking_level, min_tier=min_tier)
 
             if _is_insufficient_material(text):
                 unit_label = ", ".join(plan.get("topics") or requested_sources or ["the selected course material"])
@@ -949,7 +946,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
                     original_request=original_request or question,
                 )
                 repaired = _generate(repair_prompt, selected_model, 0.25, 3500, timeout=120000, image_files=files,
-                                     thinking_level=thinking_level)
+                                     thinking_level=thinking_level, min_tier=min_tier)
                 if _is_insufficient_material(repaired):
                     text = repaired
                     break
@@ -1026,7 +1023,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
         try:
             answer_tokens = 4000 if has_attachments else 1800
             text = _generate(prompt, selected_model, 0.2, answer_tokens, timeout=120000 if has_attachments else 90000, image_files=files,
-                             thinking_level=thinking_level)
+                             thinking_level=thinking_level, min_tier=min_tier)
         except Exception as exc:
             raise PipelineStageError("generation", exc) from exc
 
@@ -1036,7 +1033,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
             print("[recovery] whole-answer refusal with relevant evidence; retrying once", flush=True)
             recovery_prompt = prompt + "\n\nRECOVERY INSTRUCTION: The previous response refused the entire request. The supplied course passages DO contain relevant evidence for at least part of the request. Answer every component that is supported by the supplied passages. For any component that lacks support, identify it concisely. Do not refuse the entire request. Do not invent facts. Preserve the requested output structure."
             try:
-                text = _generate(recovery_prompt, selected_model, 0.2, answer_tokens, timeout=120000 if has_attachments else 90000, image_files=files, thinking_level=thinking_level)
+                text = _generate(recovery_prompt, selected_model, 0.2, answer_tokens, timeout=120000 if has_attachments else 90000, image_files=files, thinking_level=thinking_level, min_tier=min_tier)
             except Exception as exc:
                 raise PipelineStageError("generation", exc) from exc
 
