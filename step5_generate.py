@@ -660,16 +660,7 @@ def _generate(prompt, model, temperature, max_tokens, timeout=50000, image_files
                                      thinking_level=thinking_level),
             )
         except Exception as exc:
-            if image_files and _is_image_unsupported(exc):
-                print(f"[generate] model cannot read images, retrying without attachments: {exc}", flush=True)
-                response = client.models.generate_content(
-                    model=m,
-                    contents=prompt,
-                    config=_build_config(m, temperature, max_tokens, timeout,
-                                         thinking_level=thinking_level),
-                )
-            else:
-                raise
+            raise
         return response_text_or_raise(response, m)
 
     t1 = time.time()
