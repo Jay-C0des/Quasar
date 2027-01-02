@@ -47,6 +47,21 @@ ATTEMPT_TIMEOUT = max(1, min(_env_int("AI_GATEWAY_ATTEMPT_TIMEOUT", 20), 300))
 ATTEMPT_TIMEOUT_MS = ATTEMPT_TIMEOUT * 1000
 TOTAL_TIMEOUT_MS = max(0, _env_int("AI_GATEWAY_TOTAL_TIMEOUT_MS", 45000))
 
+# Maximum slot number for Gemini API key environment variables.
+# Prevents infinite initialisation while supporting sparse numbering up to GEMINI_API_KEY_20.
+_MAX_GEMINI_KEY_SLOTS = 20
+
+
+# --- Multi-Gemini API key configuration ---
+# Support GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3 (and optionally more).
+# Empty or duplicate keys are silently ignored during initialisation.
+_GEMINI_KEYS: List[str] = []
+_KEY_INDEX: Dict[int, str] = {}  # maps sequential slot -> key string
+_KEY_SLOTS: set = set()  # set of used slot numbers (1-based)
+_KEY_HEALTH: Dict[int, Dict[str, Any]] = {}  # slot -> {failures, unhealthy_until}
+_KEY_LOCK = threading.Lock()
+_KEY_PROBE_IN_FLIGHT: Dict[int, float] = {}
+
 
 # --- Multi-Gemini API key configuration ---
 # Support GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3 (and optionally more).
