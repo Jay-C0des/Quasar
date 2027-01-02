@@ -164,7 +164,7 @@ class TestGroqRouterFallback(unittest.TestCase):
         orig_groq = step3_route.Groq
         step3_route.Groq = None
         try:
-            plan = step3_route.plan_request("Explain the photoelectric effect", "auto", [])
+            plan = step3_route.plan_request("Explain that again and also make it shorter", "auto", [])
             self.assertFalse(plan["routed"])
             self.assertEqual(plan["intent"], "answer")
         finally:
@@ -184,7 +184,7 @@ class TestGroqRouterFallback(unittest.TestCase):
         orig_groq = step3_route.Groq
         step3_route.Groq = FakeGroq
         try:
-            plan = step3_route.plan_request("Explain the photoelectric effect", "auto", [])
+            plan = step3_route.plan_request("Explain that again and also make it shorter", "auto", [])
             self.assertFalse(plan["routed"])
         finally:
             step3_route.Groq = orig_groq
@@ -209,7 +209,7 @@ class TestGroqRouterFallback(unittest.TestCase):
         orig_groq = step3_route.Groq
         step3_route.Groq = FakeGroq
         try:
-            plan = step3_route.plan_request("Explain the photoelectric effect", "auto", [])
+            plan = step3_route.plan_request("Explain that again and also make it shorter", "auto", [])
             self.assertFalse(plan["routed"])
         finally:
             step3_route.Groq = orig_groq
@@ -234,7 +234,7 @@ class TestGroqRouterFallback(unittest.TestCase):
         orig_groq = step3_route.Groq
         step3_route.Groq = FakeGroq
         try:
-            plan = step3_route.plan_request("Explain the photoelectric effect", "auto", [])
+            plan = step3_route.plan_request("Explain that again and also make it shorter", "auto", [])
             self.assertFalse(plan["routed"])
             self.assertEqual(plan["intent"], "answer")
         finally:
@@ -260,7 +260,7 @@ class TestGroqRouterFallback(unittest.TestCase):
         orig_groq = step3_route.Groq
         step3_route.Groq = FakeGroq
         try:
-            plan = step3_route.plan_request("Explain the photoelectric effect", "auto", [])
+            plan = step3_route.plan_request("Explain how the photoelectric effect works and also summarize it", "auto", [])
             self.assertTrue(plan["routed"])
             self.assertEqual(plan["intent"], "answer")
             self.assertEqual(plan["topics"], ["photoelectric"])
@@ -274,9 +274,9 @@ class TestGroqRouterFallback(unittest.TestCase):
         orig_groq = step3_route.Groq
         step3_route.Groq = None
         try:
-            step3_route.plan_request("Explain the photoelectric effect", "auto", [])
+            step3_route.plan_request("Explain that again and also make it shorter", "auto", [])
             self.assertEqual(step3_route.router_fallback_routings, 1)
-            step3_route.plan_request("Explain lasers", "auto", [])
+            step3_route.plan_request("Explain how lasers work in more detail", "auto", [])
             self.assertEqual(step3_route.router_fallback_routings, 2)
         finally:
             step3_route.Groq = orig_groq
@@ -303,7 +303,9 @@ class TestGroqRouterFallback(unittest.TestCase):
         orig_groq = step3_route.Groq
         step3_route.Groq = None
         try:
-            plan = step3_route.plan_request("Explain quantum superposition in Unit 4", "auto", [])
+            plan = step3_route.plan_request(
+                "Explain quantum superposition in Unit 4 and also summarize it", "auto", []
+            )
             self.assertFalse(plan["routed"])
             self.assertEqual(plan.get("explicit_units"), [4])
             self.assertEqual(plan.get("explicit_sources"), ["Unit4_Quantum_Computing.pdf"])

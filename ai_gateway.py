@@ -9,6 +9,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from dotenv import load_dotenv
 
+import latency
+
 load_dotenv()
 
 
@@ -33,11 +35,14 @@ def _env_float(name, default):
         return default
 
 
-MAX_ATTEMPTS = _env_int("AI_GATEWAY_MAX_ATTEMPTS", 3)
+MAX_ATTEMPTS = max(1, min(_env_int("AI_GATEWAY_MAX_ATTEMPTS", 3), 10))
 FALLBACK_ENABLED = _env_bool("AI_GATEWAY_FALLBACK", True)
 AUTO_ROUTING = _env_bool("AUTO_MODEL_ROUTING", True)
 CB_THRESHOLD = _env_int("AI_CIRCUIT_BREAKER_THRESHOLD", 2)
 CB_COOLDOWN = _env_int("AI_CIRCUIT_BREAKER_COOLDOWN", 60)
+# Optional wall-clock budget across attempts (milliseconds). 0 disables the
+# extra budget; per-attempt provider timeouts still bound each in-flight call.
+TOTAL_TIMEOUT_MS = max(0, _env_int("AI_GATEWAY_TOTAL_TIMEOUT_MS", 0))
 
 
 _LOCK = threading.Lock()
@@ -247,13 +252,28 @@ def generate(
     Raises:
         Last exception if all attempts fail, or RuntimeError if no eligible model available
     """
-    max_attempts = max_attempts or MAX_ATTEMPTS
+    if max_attempts is None:
+        max_attempts = MAX_ATTEMPTS
+    max_attempts = max(1, min(int(max_attempts), 10))
 
     last_exc = None
     attempts = 0
+    selected_model = models[0] if models else None
+    started = time.perf_counter()
 
     for model in models:
         if attempts >= max_attempts:
+            break
+        if TOTAL_TIMEOUT_MS > 0 and latency.elapsed_ms(started) >= TOTAL_TIMEOUT_MS:
+            latency.log_stage(
+                "fallback_budget",
+                latency.elapsed_ms(started),
+                success=False,
+                model=model,
+                selected_model=selected_model,
+                attempts=attempts,
+                timeout_ms=TOTAL_TIMEOUT_MS,
+            )
             break
 
         probe_reserved = False
@@ -265,10 +285,21 @@ def generate(
                 continue
             probe_reserved = True
 
+        attempt_start = time.perf_counter()
         try:
             attempts += 1
             result = call_fn(model)
             record_success(model)
+            latency.log_stage(
+                "fallback_attempt",
+                latency.elapsed_ms(attempt_start),
+                success=True,
+                model=model,
+                selected_model=selected_model,
+                attempt=attempts,
+                max_attempts=max_attempts,
+                recovery_probe=probe_reserved,
+            )
             if probe_reserved:
                 with _LOCK:
                     _LAST_RECOVERY[model] = time.time()
@@ -276,6 +307,18 @@ def generate(
         except Exception as exc:
             kind = classify_error(exc)
             transient = is_transient(kind)
+            latency.log_stage(
+                "fallback_attempt",
+                latency.elapsed_ms(attempt_start),
+                success=False,
+                model=model,
+                selected_model=selected_model,
+                attempt=attempts,
+                max_attempts=max_attempts,
+                recovery_probe=probe_reserved,
+                error_kind=kind,
+                transient=transient,
+            )
             record_failure(model, transient, kind)
             last_exc = exc
             if kind in ("auth", "bad_request", "forbidden"):
