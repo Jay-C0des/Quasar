@@ -405,7 +405,7 @@ class TestProviderClientReuse(unittest.TestCase):
     def test_generation_uses_process_level_client_without_reconstruction(self):
         hits = [{"source": "Unit1.pdf", "page": 1, "text": "context"}]
         original_client = gen.client
-        with mock.patch.object(gen.genai, "Client", side_effect=AssertionError("client reconstructed")), \
+        with mock.patch.object(gw.genai, "Client", side_effect=AssertionError("client reconstructed")), \
              mock.patch.object(gen, "retrieve", return_value=hits), \
              mock.patch.object(gen.client.models, "generate_content", return_value=FakeResponse("answer")):
             text, _ = gen.answer_routed("q", _plan(), model="gemini-4-hydrogen")

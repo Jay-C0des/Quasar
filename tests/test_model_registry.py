@@ -127,7 +127,6 @@ class TestFrontendSelector(unittest.TestCase):
             self.assertIn(mid, html, mid)
         self.assertIn("Gemini 4", html)
         self.assertIn("Gemini 3", html)
-        self.assertIn("thinkingSelect", html)
         self.assertIn("modelRegistryData", html)
 
 

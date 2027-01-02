@@ -240,13 +240,18 @@ class TestGenerationIntegration(unittest.TestCase):
     def test_question_generation_passes_deadlines(self):
         captured = {}
 
-        def fake_gw(call_fn, models, **kwargs):
-            captured.update(kwargs)
+        def fake_generate_content(selected_model, min_tier, contents, config_factory,
+                                  has_images, attempt_timeout_ms, total_timeout_ms, client,
+                                  response_parser):
+            captured.update({
+                "attempt_timeout_ms": attempt_timeout_ms,
+                "total_timeout_ms": total_timeout_ms,
+                "selected_model": selected_model,
+                "min_tier": min_tier,
+            })
             return "ok", "gemini-4-hydrogen"
 
-        with mock.patch.object(step5_generate, "gw_generate", side_effect=fake_gw), \
-             mock.patch.object(step5_generate, "fallback_chain",
-                               return_value=["gemini-4-hydrogen"]):
+        with mock.patch.object(gw, "generate_content", side_effect=fake_generate_content):
             step5_generate._generate(
                 "prompt", "gemini-4-hydrogen", 0.2, 1000, timeout=90000, min_tier=3
             )
