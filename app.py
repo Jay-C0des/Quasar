@@ -13,13 +13,13 @@ from dotenv import load_dotenv
 from flask import Flask, render_template, request, jsonify, send_file, g, make_response, has_app_context, abort
 from werkzeug.exceptions import HTTPException
 
-from google import genai
 from google.genai import types
 
 from step2_chunk import pymupdf
 from model_registry import (
     allowed_model_ids,
     default_model_id,
+    get_model,
     is_valid_model,
     normalize_thinking_level,
     supports_thinking,
@@ -36,13 +36,16 @@ from step5_generate import (
     _build_config,
     _task_budget,
     answer_routed,
+    get_last_generation_model,
     interpret_uploads,
     looks_like_image_error,
+    reset_last_generation_model,
     response_text_or_raise,
 )
 from visual_search import select_diagram
 from visual_index import get_diagram, resolve_diagram_image_path
-from ai_gateway import classify_error, generate_with_key_fallback
+import ai_gateway
+from ai_gateway import classify_error
 import latency
 
 app = Flask(__name__)
@@ -53,7 +56,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BUILD_ID = os.getenv("RENDER_GIT_COMMIT", "dev")[:12]
 RELEASE_ID = os.getenv("RENDER_GIT_COMMIT", "dev")
 
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+client = ai_gateway.client
 
 # Model lists are derived from the centralized registry (model_registry.py) so
 # the backend is always the source of truth and no duplicate list can drift.
@@ -597,6 +600,16 @@ def _safe_error_payload(error):
         or "api key missing" in detail
     )
 
+    if getattr(original, "configuration_error", False):
+        return 503, {
+            "error_type": "ai_configuration_error",
+            "retryable": False,
+            "error": (
+                "Quasar is not configured with a Gemini API key. Set GEMINI_API_KEY "
+                "or GEMINI_API_KEY_2 through GEMINI_API_KEY_20 on the server and restart."
+            ),
+        }
+
     # Model-specific configuration / access failures.  These must never trigger
     # a silent model switch: identify the selected model and ask the student to
     # choose another one manually.  ``g.selected_model`` is set by the routes.
@@ -813,6 +826,7 @@ def before_request_handler():
     g.request_id = _generate_request_id()
     g.request_start_time = _time.time()
     g.request_perf_start = time.perf_counter()
+    reset_last_generation_model()
     latency.start_trace(g.request_id, request.path)
 
 
@@ -1081,23 +1095,33 @@ def ask_gemini():
     )
 
     plain_budget = _task_budget("answer_with_attachments" if valid_files else "answer")
-    config = _build_config(
-        model,
-        None,
-        plain_budget,
-        REQUEST_TIMEOUT_MS,
-        thinking_level=thinking_level,
-        attempts=2,
-        system_instruction=DISPLAY_INSTRUCTIONS,
-    )
+
+    def config_factory(attempt_model, timeout_ms):
+        return _build_config(
+            attempt_model,
+            None,
+            plain_budget,
+            timeout_ms,
+            thinking_level=thinking_level,
+            attempts=2,
+            system_instruction=DISPLAY_INSTRUCTIONS,
+        )
+
+    model_spec = get_model(model)
+    min_tier = getattr(model_spec, "capability_tier", 2) or 2
 
     generation_start = time.perf_counter()
     try:
-        text = generate_with_key_fallback(
-            lambda key: _call_with_key(key, model, contents, config),
-            min_tier=2,
-            max_attempts=3,
+        text, used_model = ai_gateway.generate_content(
+            selected_model=model,
+            min_tier=min_tier,
+            contents=contents,
+            config_factory=config_factory,
+            has_images=bool(valid_files),
+            attempt_timeout_ms=REQUEST_TIMEOUT_MS,
             total_timeout_ms=REQUEST_TIMEOUT_MS,
+            client=client,
+            response_parser=response_text_or_raise,
         )
     except Exception as exc:
         error_category = classify_error(exc)
@@ -1109,6 +1133,7 @@ def ask_gemini():
             selected_model=model,
             thinking_level=thinking_level,
             error_type=type(exc).__name__,
+            error_category=error_category,
         )
         exc.stage = "plain_generation"
         raise
@@ -1117,7 +1142,7 @@ def ask_gemini():
         "generation",
         latency.elapsed_ms(generation_start),
         success=True,
-        model=model,
+        model=used_model,
         selected_model=model,
         thinking_level=thinking_level,
     )
@@ -1132,7 +1157,7 @@ def ask_gemini():
             "request_id": getattr(g, "request_id", None),
         })
 
-    return jsonify({"response": text, "model": model, "request_id": getattr(g, "request_id", None)})
+    return jsonify({"response": text, "model": used_model, "request_id": getattr(g, "request_id", None)})
 
 
 @app.route("/ask-docs", methods=["POST"])
@@ -1318,6 +1343,7 @@ def ask_docs():
         files=usable_files, thinking_level=thinking_level,
         original_request=original_request,
     )
+    response_model = get_last_generation_model() or model
 
     if image_note:
         text = text + image_note
@@ -1344,7 +1370,7 @@ def ask_docs():
         "explicit_units": plan.get("explicit_units", []),
         "explicit_sources": plan.get("explicit_sources", []),
         "unit_only_request": bool(plan.get("unit_only_request")),
-        "model": model,
+        "model": response_model,
         "request_id": getattr(g, "request_id", None),
     })
 

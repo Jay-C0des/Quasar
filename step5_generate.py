@@ -1,10 +1,10 @@
 import base64
+import contextvars
 import json
 import os
 import re
 import time
 from dotenv import load_dotenv
-from google import genai
 from step4_retrieve import (
     retrieve,
     retrieve_all_documents,
@@ -16,7 +16,8 @@ from google.genai import types
 
 import model_registry as reg
 import latency
-from ai_gateway import generate as gw_generate, generate_with_key_fallback, _call_with_key, fallback_chain, classify_complexity, AUTO_ROUTING, FALLBACK_ENABLED, ATTEMPT_TIMEOUT, TOTAL_TIMEOUT_MS
+import ai_gateway
+from ai_gateway import classify_complexity, AUTO_ROUTING, ATTEMPT_TIMEOUT, TOTAL_TIMEOUT_MS
 from model_registry import (
     THINKING_LOW,
     default_model_id,
@@ -27,7 +28,17 @@ from model_registry import (
 )
 
 load_dotenv()
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+client = ai_gateway.client
+
+_LAST_GENERATION_MODEL = contextvars.ContextVar("quasar_last_generation_model", default=None)
+
+
+def reset_last_generation_model():
+    _LAST_GENERATION_MODEL.set(None)
+
+
+def get_last_generation_model():
+    return _LAST_GENERATION_MODEL.get()
 
 # Fallback only for internal calls that genuinely receive no selected model.
 # User-facing requests always pass the UI-selected model explicitly.
@@ -684,47 +695,43 @@ def _build_config(model, temperature, max_tokens, timeout, thinking_level=None,
 
 def _generate(prompt, model, temperature, max_tokens, timeout=50000, image_files=None,
               thinking_level=None, min_tier=None, history=None):
+    reset_last_generation_model()
     has_images = bool(image_files)
     if min_tier is None:
         min_tier = 2
-    if not FALLBACK_ENABLED:
-        models = [model]
-    else:
-        models = fallback_chain(min_tier, requested_model=model, has_images=has_images)
-        if not models:
-            models = [model]
 
-    def call_fn(m, timeout_ms=None):
-        parts = [types.Part(text=prompt)]
-        for f in image_files or []:
-            if f.get("fileData") and f.get("fileMime"):
-                parts.append(types.Part.from_bytes(
-                    data=base64.b64decode(f["fileData"]),
-                    mime_type=f["fileMime"],
-                ))
-        effective_timeout = int(timeout_ms) if timeout_ms is not None else int(timeout)
-        try:
-            response = client.models.generate_content(
-                model=m,
-                contents=[types.Content(role="user", parts=parts)],
-                config=_build_config(m, temperature, max_tokens, effective_timeout,
-                                     thinking_level=thinking_level),
-            )
-        except Exception as exc:
-            if image_files and _is_image_unsupported(exc):
-                exc.image_incompatible = True
-            raise
-        return response_text_or_raise(response, m)
+    parts = [types.Part(text=prompt)]
+    for f in image_files or []:
+        if f.get("fileData") and f.get("fileMime"):
+            parts.append(types.Part.from_bytes(
+                data=base64.b64decode(f["fileData"]),
+                mime_type=f["fileMime"],
+            ))
+    contents = [types.Content(role="user", parts=parts)]
+
+    def config_factory(attempt_model, timeout_ms):
+        return _build_config(
+            attempt_model,
+            temperature,
+            max_tokens,
+            timeout_ms,
+            thinking_level=thinking_level,
+        )
 
     t1 = time.time()
     gen_start = time.perf_counter()
     effective_thinking = normalize_thinking_level(model, thinking_level) if supports_thinking(model) else None
     try:
-        text, used = gw_generate(
-            call_fn, models,
+        text, used = ai_gateway.generate_content(
+            selected_model=model,
             min_tier=min_tier,
+            contents=contents,
+            config_factory=config_factory,
+            has_images=has_images,
             attempt_timeout_ms=ATTEMPT_TIMEOUT * 1000,
             total_timeout_ms=TOTAL_TIMEOUT_MS,
+            client=client,
+            response_parser=response_text_or_raise,
         )
     except Exception as exc:
         latency.log_stage(
@@ -738,6 +745,7 @@ def _generate(prompt, model, temperature, max_tokens, timeout=50000, image_files
             error_type=type(exc).__name__,
         )
         raise
+    _LAST_GENERATION_MODEL.set(used)
     latency.log_stage(
         "generation",
         latency.elapsed_ms(gen_start),
@@ -834,17 +842,28 @@ def interpret_uploads(question, files, model, thinking_level=None):
     # user's chosen answer workload: force LOW thinking (Gemini 4) so reasoning
     # does not consume the time budget, and allow more wall-clock time for large
     # image/PDF attachments instead of silently dropping them.
+    def config_factory(attempt_model, timeout_ms):
+        return _build_config(
+            attempt_model,
+            0,
+            _task_budget("upload_interpretation"),
+            timeout_ms,
+            thinking_level=THINKING_LOW,
+            response_mime_type="application/json",
+            attempts=2,
+        )
+
     t0 = time.time()
     try:
-        response = client.models.generate_content(
-            model=model,
+        raw, _used = ai_gateway.generate_content(
+            selected_model=model,
             contents=[types.Content(role="user", parts=parts)],
-            config=_build_config(
-                model, 0, _task_budget("upload_interpretation"), 120000,
-                thinking_level=THINKING_LOW,
-                response_mime_type="application/json",
-                attempts=2,
-            ),
+            config_factory=config_factory,
+            has_images=bool(files),
+            attempt_timeout_ms=120000,
+            total_timeout_ms=120000,
+            client=client,
+            response_parser=lambda response, _model: extract_response_text(response),
         )
     except Exception as exc:
         print(
@@ -861,8 +880,6 @@ def interpret_uploads(question, files, model, thinking_level=None):
         }, success=False, error=image_error)
 
     print(f"[uploads] understanding ok in {time.time()-t0:.1f}s", flush=True)
-
-    raw = extract_response_text(response)
     if looks_like_image_error(raw):
         return _done({"original_request": question, "effective_question": question,
                 "retrieval_queries": None, "image_error": "image"}, success=False, error="image")
@@ -903,6 +920,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
     ``files`` are the original attachments, passed to the model as question
     material only; the answer facts still come from the retrieved course passages.
     """
+    reset_last_generation_model()
     requested_sources = plan.get("explicit_sources") or ([source] if source else None)
     selected_model = model or GEN_MODEL
     min_tier = classify_complexity(question, history) if (AUTO_ROUTING and not model) else (getattr(reg.get_model(selected_model), "capability_tier", 2) or 2)
