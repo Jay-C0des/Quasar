@@ -555,26 +555,6 @@ def _sanitize_provider_exception(exc: Exception, kind: str) -> Exception:
             except Exception:
                 pass
     return sanitized
-    """Return a config copy with per-request key header and timeout."""
-    headers = {"x-goog-api-key": api_key}
-    timeout_ms = int(timeout_ms)
-    if config is None:
-        return types.GenerateContentConfig(
-            http_options=types.HttpOptions(timeout=timeout_ms, headers=headers)
-        )
-    http_options = getattr(config, "http_options", None)
-    if http_options is not None:
-        existing_headers = dict(getattr(http_options, "headers", None) or {})
-        existing_headers.update(headers)
-        new_http = http_options.model_copy(
-            update={"timeout": timeout_ms, "headers": existing_headers}
-        )
-    else:
-        new_http = types.HttpOptions(timeout=timeout_ms, headers=headers)
-    if hasattr(config, "model_copy"):
-        return config.model_copy(update={"http_options": new_http})
-    # Defensive fallback for lightweight config-like test doubles.
-    return types.GenerateContentConfig(http_options=new_http)
 
 
 def _extract_visible_text(response) -> str:
@@ -828,7 +808,7 @@ def _run_coordinated(
                 try:
                     result = provider_call(model, key, effective_ms)
                 except Exception as exc:
-                    kind = classify_error(exc)
+                    kind = getattr(exc, "kind", None) or classify_error(exc)
                     key_transient = kind in _KEY_TRANSIENT_KINDS
                     model_transient = kind in _MODEL_TRANSIENT_KINDS
                     latency.log_stage(
@@ -929,7 +909,8 @@ def _run_coordinated(
             break
 
     if last_exc is not None:
-        raise _sanitize_provider_exception(last_exc, classify_error(last_exc)) from None
+        last_kind = getattr(last_exc, "kind", None) or classify_error(last_exc)
+        raise _sanitize_provider_exception(last_exc, last_kind) from None
     if deadline_exhausted:
         raise TimeoutError("Generation deadline exceeded before provider call")
     raise RuntimeError("No eligible model available with sufficient reasoning capability.")

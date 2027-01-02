@@ -3,6 +3,7 @@ import sys
 import time
 import unittest
 from unittest import mock
+import httpx
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
@@ -406,6 +407,107 @@ class TestSdkHeaderOverride(unittest.TestCase):
         self.assertEqual(
             result.http_options.headers["x-goog-api-key"], "rotated-key"
         )
+
+
+class TestGenerateContentRotation(unittest.TestCase):
+    def setUp(self):
+        gw._KEY_HEALTH.clear()
+        gw._HEALTH.clear()
+        self._orig_keys = gw._GEMINI_KEYS
+        self._orig_index = gw._KEY_INDEX
+        gw._GEMINI_KEYS = ["key-one", "key-two"]
+        gw._KEY_INDEX = {1: "key-one", 2: "key-two"}
+        self._seen = []
+
+    def tearDown(self):
+        gw._KEY_HEALTH.clear()
+        gw._HEALTH.clear()
+        gw._GEMINI_KEYS = self._orig_keys
+        gw._KEY_INDEX = self._orig_index
+
+    def _run(self, handler, model="gemini-3.8-flash"):
+        import httpx
+        from google import genai
+        from google.genai import types
+
+        def transport_handler(request):
+            self._seen.append(request.headers.get("x-goog-api-key"))
+            return handler(request)
+
+        client = genai.Client(
+            api_key="default-key",
+            http_options=types.HttpOptions(
+                httpx_client=httpx.Client(transport=httpx.MockTransport(transport_handler))
+            ),
+        )
+
+        def cfg_factory(model, timeout_ms):
+            return types.GenerateContentConfig(
+                http_options=types.HttpOptions(timeout=timeout_ms)
+            )
+
+        return gw.generate_content(
+            model,
+            min_tier=2,
+            contents="q",
+            config_factory=cfg_factory,
+            attempt_timeout_ms=2000,
+            total_timeout_ms=5000,
+            client=client,
+        )
+
+    def test_401_rotates_primary_to_secondary(self):
+        def handler(request):
+            if request.headers.get("x-goog-api-key") == "key-one":
+                return httpx.Response(401, json={"error": {"code": 401, "message": "invalid api key", "status": "UNAUTHENTICATED"}})
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]})
+
+        res, used = self._run(handler)
+        self.assertEqual(res, "ok")
+        self.assertEqual(used, "gemini-3.8-flash")
+        self.assertEqual(self._seen, ["key-one", "key-two"])
+
+    def test_429_rotates_key(self):
+        def handler(request):
+            if request.headers.get("x-goog-api-key") == "key-one":
+                return httpx.Response(429, json={"error": {"code": 429, "message": "rate limit", "status": "RESOURCE_EXHAUSTED"}})
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]})
+
+        res, _ = self._run(handler)
+        self.assertEqual(res, "ok")
+        self.assertEqual(self._seen, ["key-one", "key-two"])
+
+    def test_all_keys_401_sanitised(self):
+        def handler(request):
+            return httpx.Response(401, json={"error": {"code": 401, "message": "invalid api key key-one key-two", "status": "UNAUTHENTICATED"}})
+
+        with self.assertRaises(gw.SanitizedProviderError) as ctx:
+            self._run(handler)
+        self.assertNotIn("key-one", str(ctx.exception))
+        self.assertNotIn("key-two", str(ctx.exception))
+        import traceback
+        tb = "".join(traceback.format_exception(type(ctx.exception), ctx.exception, ctx.exception.__traceback__))
+        self.assertNotIn("key-one", tb)
+        self.assertNotIn("key-two", tb)
+        self.assertEqual(self._seen, ["key-one", "key-two"])
+
+    def test_model_level_403_does_not_rotate_key(self):
+        def handler(request):
+            return httpx.Response(403, json={"error": {"code": 403, "message": "permission denied for this model", "status": "PERMISSION_DENIED"}})
+
+        with self.assertRaises(gw.SanitizedProviderError):
+            self._run(handler)
+        self.assertEqual(self._seen, ["key-one"])
+
+    def test_key_specific_403_rotates(self):
+        def handler(request):
+            if request.headers.get("x-goog-api-key") == "key-one":
+                return httpx.Response(403, json={"error": {"code": 403, "message": "invalid api key", "status": "PERMISSION_DENIED"}})
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]})
+
+        res, _ = self._run(handler)
+        self.assertEqual(res, "ok")
+        self.assertEqual(self._seen, ["key-one", "key-two"])
 
 
 class TestConfig(unittest.TestCase):
