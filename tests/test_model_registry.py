@@ -61,8 +61,10 @@ class _RateLimitReset:
     """Clear the module-level rate limiter so endpoint tests don't interfere."""
 
     def setUp(self):
-        appmod.request_log.clear()
-        self.addCleanup(appmod.request_log.clear)
+        appmod._request_log.clear()
+        appmod._operation_counters.clear()
+        self.addCleanup(appmod._request_log.clear)
+        self.addCleanup(appmod._operation_counters.clear)
 
 
 # 1 / 2 / 8 / 10 -- registry-level validation

@@ -189,24 +189,19 @@ def is_rate_limited(ip, operation_type="text"):
 def _record_rate_limit(ip, timestamp: float, operation_type="text"):
     """Record a rate limit hit for the given IP and operation type."""
     if operation_type == "image":
-        if ip not in _operation_counters:
-            _operation_counters[ip] = {}
-        if "image" not in _operation_counters[ip]:
-            _operation_counters[ip]["image"] = []
-        _operation_counters[ip]["image"].append(timestamp)
-        _trim_rate_log(_operation_counters[ip]["image"])
+        counters = _operation_counters.setdefault(ip, {})
+        log = counters.setdefault("image", [])
+        log.append(timestamp)
+        counters["image"] = _trim_rate_log(log)
     elif operation_type == "pdf":
-        if ip not in _operation_counters:
-            _operation_counters[ip] = {}
-        if "pdf" not in _operation_counters[ip]:
-            _operation_counters[ip]["pdf"] = []
-        _operation_counters[ip]["pdf"].append(timestamp)
-        _trim_rate_log(_operation_counters[ip]["pdf"])
+        counters = _operation_counters.setdefault(ip, {})
+        log = counters.setdefault("pdf", [])
+        log.append(timestamp)
+        counters["pdf"] = _trim_rate_log(log)
     else:
-        if ip not in _request_log:
-            _request_log[ip] = []
-        _request_log[ip].append(timestamp)
-        _trim_rate_log(_request_log[ip])
+        log = _request_log.setdefault(ip, [])
+        log.append(timestamp)
+        _request_log[ip] = _trim_rate_log(log)
 
 
 def clean_history(raw):
@@ -315,74 +310,66 @@ def _validate_prompt(prompt):
 
 def _validate_files(files):
     """Validate uploaded files.
-    
-    Returns (valid_files, error_response) tuple.
-    valid_files is a list of dicts with 'fileData' and 'fileMime' keys.
+
+    Always returns a two-element tuple ``(valid_files, error_response)``.
+    ``valid_files`` is a list of dicts with 'fileData' and 'fileMime' keys.
+    On failure ``valid_files`` is empty and ``error_response`` is a payload dict.
     """
     if not files:
         return [], None
-    
+
+    def _fail(message):
+        return [], {
+            "error": message,
+            "request_id": getattr(g, "request_id", None),
+        }
+
+    # The files field must be a JSON array when provided.
+    if not isinstance(files, list):
+        return _fail("Invalid 'files' field - must be a JSON array")
+
     # Check number of files
     if len(files) > 5:
-        return [], {
-            "error": f"Too many files attached. Maximum 5 files per request.",
-            "request_id": getattr(g, "request_id", None),
-        }, 400
-    
+        return _fail("Too many files attached. Maximum 5 files per request.")
+
     valid_files = []
     total_decoded_size = 0
-    
+
     for i, f in enumerate(files):
         # Check file structure
         if not isinstance(f, dict):
-            return [], {
-                "error": f"File {i} has invalid structure - must be a JSON object",
-                "request_id": getattr(g, "request_id", None),
-            }, 400
-        
+            return _fail(f"File {i} has invalid structure - must be a JSON object")
+
         file_data = f.get("fileData")
         file_mime = f.get("fileMime")
-        
+
         # Check required fields
         if not file_data:
-            return [], {
-                "error": f"File {i} missing 'fileData' field",
-                "request_id": getattr(g, "request_id", None),
-            }, 400
-        
+            return _fail(f"File {i} missing 'fileData' field")
+
         if not file_mime:
-            return [], {
-                "error": f"File {i} missing 'fileMime' field",
-                "request_id": getattr(g, "request_id", None),
-            }, 400
-        
+            return _fail(f"File {i} missing 'fileMime' field")
+
         # Strict base64 decoding
         valid, decoded = _validate_base64(file_data)
         if not valid:
-            return [], {
-                "error": f"File {i} has invalid base64 encoding",
-                "request_id": getattr(g, "request_id", None),
-            }, 400
-        
+            return _fail(f"File {i} has invalid base64 encoding")
+
         decoded_size = len(decoded)
         total_decoded_size += decoded_size
-        
+
         # Check individual file size (8 MB max per file)
         if decoded_size > 8 * 1024 * 1024:
-            return [], {
-                "error": f"File {i} too large: {decoded_size} bytes (max 8 MB)",
-                "request_id": getattr(g, "request_id", None),
-            }, 400
-        
+            return _fail(f"File {i} too large: {decoded_size} bytes (max 8 MB)")
+
         # Check total decoded size (20 MB max)
         if total_decoded_size > 20 * 1024 * 1024:
-            return [], {
-                "error": f"Total decoded upload size exceeds limit: {total_decoded_size} bytes (max 20 MB)",
-                "request_id": getattr(g, "request_id", None),
-            }, 400
-        
+            return _fail(
+                f"Total decoded upload size exceeds limit: {total_decoded_size} bytes (max 20 MB)"
+            )
+
         valid_files.append(f)
-    
+
     return valid_files, None
 
 
@@ -784,39 +771,6 @@ def add_request_diagnostics(response):
     return response
 
 
-    return response
-
-
-
-
-    current_status = _validate_index()
-
-    # Build response - never expose secrets or raw paths
-    response = {
-        "status": "ok" if current_status["text_index"] == "ok" else "degraded",
-        "text_index": current_status["text_index"],
-        "text_chunks": current_status["text_chunks"],
-        "embedding": {
-            "model": current_status["embed_model"],
-            "dimensions": current_status["embedding_dimensions"],
-        },
-        "sources": current_status["sources"],
-        "visual_index": current_status["visual_index"],
-        "visual_diagram_count": current_status["visual_diagram_count"],
-    }
-
-    # Determine HTTP status code
-    if current_status["text_index"] == "missing":
-        return jsonify(response), 503
-    elif current_status["text_index"] in ("corrupt:invalid_json", "corrupt:not_list_or_empty", "corrupt:invalid_entry"):
-        return jsonify(response), 500
-    elif current_status["text_index"] == "unavailable" and current_status["visual_index"] == "unavailable":
-        return jsonify(response), 503
-    else:
-        response["request_id"] = getattr(g, "request_id", None)
-    return jsonify(response), 200
-
-
 _page_image_cache = {}
 
 
@@ -864,7 +818,7 @@ def page_image():
                 f"(1-{len(doc)})",
                 flush=True,
             )
-            return "page out of range", 400
+            return "page out of range", 404
         pix = doc[page_num - 1].get_pixmap(dpi=110)
         png = pix.tobytes("png")
         if not png or not png.startswith(b"\x89PNG"):
@@ -923,8 +877,8 @@ def pdf_file():
 
 @app.route("/ask", methods=["POST"])
 def ask_gemini():
-    if is_rate_limited(client_ip(), operation_type="text"):
-        retry_after = is_rate_limited(client_ip(), operation_type="text")[1]
+    limited, retry_after = is_rate_limited(client_ip(), operation_type="text")
+    if limited:
         return jsonify({
             "error": f"Rate limit hit. Max {TEXT_RATE_LIMIT} requests per minute.",
             "request_id": getattr(g, "request_id", None),
@@ -964,7 +918,7 @@ def ask_gemini():
     raw_files = data.get("files", [])
     valid_files, file_error = _validate_files(raw_files)
     if file_error:
-        return jsonify(file_error[0]), file_error[1] if isinstance(file_error, tuple) else 400
+        return jsonify(file_error), 400
 
     history = clean_history(data.get("history"))
 
@@ -1018,8 +972,8 @@ def ask_gemini():
 
 @app.route("/ask-docs", methods=["POST"])
 def ask_docs():
-    if is_rate_limited(client_ip(), operation_type="text"):
-        retry_after = is_rate_limited(client_ip(), operation_type="text")[1]
+    limited, retry_after = is_rate_limited(client_ip(), operation_type="text")
+    if limited:
         return jsonify({
             "error": f"Rate limit hit. Max {TEXT_RATE_LIMIT} requests per minute.",
             "request_id": getattr(g, "request_id", None),
@@ -1058,7 +1012,7 @@ def ask_docs():
     # Validate files
     valid_files, file_error = _validate_files(files)
     if file_error:
-        return jsonify(file_error[0]), file_error[1] if isinstance(file_error, tuple) else 400
+        return jsonify(file_error), 400
 
     history = clean_history(data.get("history"))
 

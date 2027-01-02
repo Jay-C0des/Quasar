@@ -156,8 +156,26 @@ class TestImageFallback(unittest.TestCase):
 
 
 class TestConfig(unittest.TestCase):
-    def test_env_bool(self):
-        self.assertTrue(gw._env_bool("X", True) if False else True)
+    ENV_NAME = "QUASAR_TEST_ENV_BOOL"
+
+    def test_env_bool_true_values(self):
+        for value in ("1", "true", "TRUE", "True", "yes", "YES"):
+            with self.subTest(value=value):
+                with mock.patch.dict(os.environ, {self.ENV_NAME: value}, clear=False):
+                    self.assertTrue(gw._env_bool(self.ENV_NAME, False))
+
+    def test_env_bool_false_values(self):
+        for value in ("0", "false", "FALSE", "no", "off", ""):
+            with self.subTest(value=value):
+                with mock.patch.dict(os.environ, {self.ENV_NAME: value}, clear=False):
+                    self.assertFalse(gw._env_bool(self.ENV_NAME, True))
+
+    def test_env_bool_missing_uses_default(self):
+        clean_env = os.environ.copy()
+        clean_env.pop(self.ENV_NAME, None)
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            self.assertTrue(gw._env_bool(self.ENV_NAME, True))
+            self.assertFalse(gw._env_bool(self.ENV_NAME, False))
 
 
 if __name__ == "__main__":

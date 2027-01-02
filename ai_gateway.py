@@ -154,6 +154,28 @@ def classify_complexity(message, history=None):
     return max(1, min(3, tier))
 
 
+def _reserve_recovery_probe(model):
+    """Atomically reserve an in-flight recovery probe for ``model``.
+
+    Returns True when this caller owns the probe. The reservation is kept for
+    the duration of the provider call and must be released with
+    ``_release_recovery_probe``. The global lock is released before returning,
+    so it is never held across network/API calls.
+    """
+    now = time.time()
+    with _LOCK:
+        if model in _PROBE_IN_FLIGHT:
+            return False
+        _PROBE_IN_FLIGHT[model] = now
+        _LAST_RECOVERY[model] = now
+        return True
+
+
+def _release_recovery_probe(model):
+    with _LOCK:
+        _PROBE_IN_FLIGHT.pop(model, None)
+
+
 def fallback_chain(min_tier, requested_model=None, has_images=False):
     from model_registry import MODELS
 
@@ -166,136 +188,37 @@ def fallback_chain(min_tier, requested_model=None, has_images=False):
     if requested_model:
         chain = [requested_model] + [m for m in chain if m != requested_model]
 
-    def _can_attempt(mid):
-        """Check if a model is eligible for attempt based on capability tier, fallback eligibility, and image support."""
+    def _eligible(mid):
         spec = MODELS.get(mid)
         if not spec:
             return False
-        # Check capability tier
-        ct = getattr(spec, "capability_tier", None)
-        if ct is not None and ct < min_tier:
+        # A model that is not fallback-eligible may only be used when the
+        # user explicitly selected it; it is never an automatic fallback.
+        if mid != requested_model and not getattr(spec, "fallback_eligible", True):
             return False
-        # Check image compatibility - Gemini 4 models don't accept temperature/sampling params
-        # but they do support image_input; the has_images check is done at call site
-        return True
-
-    def _is_recently_probed(model):
-        """Check if this model was recently probed for recovery."""
-        with _LOCK:
-            return model in _PROBE_IN_FLIGHT
-
-    def _mark_probed(model):
-        """Mark a model as currently being probed for recovery."""
-        with _LOCK:
-            _PROBE_IN_FLIGHT[model] = time.time()
-
-    def _unmark_probed(model):
-        """Unmark a model after recovery probe completes."""
-        with _LOCK:
-            _PROBE_IN_FLIGHT.pop(model, None)
-
-    def _should_attempt_unhealthy(mid):
-        """Determine if an unhealthy model should be attempted in recovery pass."""
-        # Prevent concurrent probes
-        if _is_recently_probed(mid):
-            return False
-        
-        # Check health status
-        healthy = is_healthy(mid)
-        if healthy:
-            return True
-        
-        # Model is unhealthy - check cooldown
-        h = _health(mid)
-        with _LOCK:
-            unhealthy_until = h["unhealthy_until"]
-        
-        # Allow recovery probe only if cooldown has elapsed
-        if time.time() < unhealthy_until + CB_COOLDOWN:
-            return False
-        
-        # Prevent probing the same model too frequently
-        with _LOCK:
-            last_rec = _LAST_RECOVERY.get(mid, 0)
-        if time.time() - last_rec < CB_COOLDOWN:
-            return False
-        
-        return True
-
-    result = []
-    seen = set()
-    
-    # First pass: attempt only healthy eligible models
-    for mid in chain:
-        spec = MODELS.get(mid)
-        if not spec:
-            continue
-        if not _can_attempt(mid) and mid != requested_model:
-            continue
         if not getattr(spec, "supports_generate_content", True):
-            continue
+            return False
         ct = getattr(spec, "capability_tier", None)
         if ct is not None and ct < min_tier:
-            continue
+            return False
         if has_images and not getattr(spec, "image_input", False):
-            continue
-        if mid in seen:
+            return False
+        return True
+
+    eligible = []
+    seen = set()
+    for mid in chain:
+        if mid in seen or not _eligible(mid):
             continue
         seen.add(mid)
-        
-        healthy = is_healthy(mid)
-        if healthy:
-            result.append(mid)
-        elif _should_attempt_unhealthy(mid):
-            # Controlled recovery probe
-            _mark_probed(mid)
-            try:
-                result.append(mid)
-            finally:
-                _unmark_probed(mid)
-        if result:
-            break
-    
-    # If no healthy models were found, try a second pass with recovery probes
-    if not result:
-        result = []
-        seen = set()
-        for mid in chain:
-            spec = MODELS.get(mid)
-            if not spec:
-                continue
-            if not _can_attempt(mid) and mid != requested_model:
-                continue
-            if not getattr(spec, "supports_generate_content", True):
-                continue
-            ct = getattr(spec, "capability_tier", None)
-            if ct is not None and ct < min_tier:
-                continue
-            if has_images and not getattr(spec, "image_input", False):
-                continue
-            if mid in seen:
-                continue
-            seen.add(mid)
-            
-            # In recovery pass, only attempt unhealthy models that qualify for recovery
-            if _should_attempt_unhealthy(mid):
-                _mark_probed(mid)
-                try:
-                    result.append(mid)
-                finally:
-                    _unmark_probed(mid)
-        if result:
-            # Record success time for recovery
-            for m in result:
-                _LAST_RECOVERY[m] = time.time()
-    
-    # If we have results (even from recovery probes), return them
-    if result:
-        return result
-    
-    # No models available at all - return empty chain
-    # The generate() function will handle the "no eligible model" case
-    return []
+        eligible.append(mid)
+
+    # Prefer healthy eligible models. If none are healthy, return all
+    # eligible models so generate() can attempt controlled recovery probes.
+    healthy_models = [mid for mid in eligible if is_healthy(mid)]
+    if healthy_models:
+        return healthy_models
+    return eligible
 
 
 def generate(
@@ -325,39 +248,30 @@ def generate(
         Last exception if all attempts fail, or RuntimeError if no eligible model available
     """
     max_attempts = max_attempts or MAX_ATTEMPTS
-    
+
     last_exc = None
     attempts = 0
-    recovery_probe_attempted = False
-    
+
     for model in models:
         if attempts >= max_attempts:
             break
+
+        probe_reserved = False
         if not is_healthy(model):
-            # Model is unhealthy - attempt controlled recovery probe if not already done
-            if not recovery_probe_attempted:
-                recovery_probe_attempted = True
-                # Attempt the model once to see if it has recovered
-                try:
-                    attempts += 1
-                    result = call_fn(model)
-                    record_success(model)
-                    _LAST_RECOVERY[model] = time.time()
-                    return result, model
-                except Exception as exc:
-                    # Model still unhealthy, continue to next model
-                    last_exc = exc
-                    # Don't count this as a full attempt toward MAX_ATTEMPTS
-                    # since it was a recovery probe
-                    recovery_probe_attempted = False
-                    continue
-            else:
+            # Unhealthy model: only one request at a time may run a recovery
+            # probe. Reserve the probe before the provider call and release it
+            # in the finally block below.
+            if not _reserve_recovery_probe(model):
                 continue
-        
+            probe_reserved = True
+
         try:
             attempts += 1
             result = call_fn(model)
             record_success(model)
+            if probe_reserved:
+                with _LOCK:
+                    _LAST_RECOVERY[model] = time.time()
             return result, model
         except Exception as exc:
             kind = classify_error(exc)
@@ -373,7 +287,10 @@ def generate(
             # For other transient errors, continue without delay (or could add backoff)
             # The loop will try the next model
             continue
-    
+        finally:
+            if probe_reserved:
+                _release_recovery_probe(model)
+
     if last_exc is not None:
         raise last_exc
     raise RuntimeError("No eligible model available with sufficient reasoning capability.")
