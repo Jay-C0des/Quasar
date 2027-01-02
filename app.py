@@ -31,9 +31,18 @@ load_dotenv()
 
 from step3_route import plan_request
 from step4_retrieve import list_sources
-from step5_generate import answer_routed, interpret_uploads, looks_like_image_error, response_text_or_raise
+from step5_generate import (
+    PipelineStageError,
+    _build_config,
+    _task_budget,
+    answer_routed,
+    interpret_uploads,
+    looks_like_image_error,
+    response_text_or_raise,
+)
 from visual_search import select_diagram
 from visual_index import get_diagram, resolve_diagram_image_path
+from ai_gateway import classify_error
 import latency
 
 app = Flask(__name__)
@@ -67,7 +76,10 @@ HISTORY_MAX_CHARS = 1500   # per message
 # Rate limit config (configurable via environment)
 RATE_LIMIT = int(os.getenv("RATE_LIMIT", "5"))
 RATE_WINDOW = int(os.getenv("RATE_WINDOW", "60"))
-REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "120"))
+# ``REQUEST_TIMEOUT`` is configured in seconds for backwards compatibility.
+# google-genai's ``HttpOptions.timeout`` is always milliseconds.
+REQUEST_TIMEOUT = max(1, int(os.getenv("REQUEST_TIMEOUT", "120")))
+REQUEST_TIMEOUT_MS = REQUEST_TIMEOUT * 1000
 
 # Per-operation rate limits - separate text from image/PDF requests
 TEXT_RATE_LIMIT = int(os.getenv("TEXT_RATE_LIMIT", "10"))
@@ -576,6 +588,14 @@ def _safe_error_payload(error):
         or "resource_exhausted" in detail
         or "too many requests" in detail
     )
+    is_auth = (
+        code == 401
+        or "unauthenticated" in detail
+        or "invalid api key" in detail
+        or "api_key_invalid" in detail
+        or "api key not valid" in detail
+        or "api key missing" in detail
+    )
 
     # Model-specific configuration / access failures.  These must never trigger
     # a silent model switch: identify the selected model and ask the student to
@@ -620,6 +640,16 @@ def _safe_error_payload(error):
             ),
         }
 
+    if is_auth:
+        return 503, {
+            "error_type": "ai_service_auth_error",
+            "retryable": False,
+            "error": (
+                "Quasar could not authenticate with the AI service. Please try again "
+                "later or contact the site administrator."
+            ),
+        }
+
     # The model ran but produced no user-visible text (e.g. Gemini 4 thinking
     # consumed the whole output budget).  Return an actionable error instead of
     # HTTP 200 with an empty answer; never switch models silently.
@@ -656,6 +686,34 @@ def _safe_error_payload(error):
             "error_type": "retrieval_error",
             "retryable": True,
             "error": "Quasar could not access the course search service.                      Please retry Course Notes shortly."
+        }
+
+    if stage == "plain_generation":
+        if is_timeout:
+            return 504, {
+                "error_type": "generation_timeout",
+                "retryable": True,
+                "error": (
+                    "The selected AI model took too long to respond. Please try again, "
+                    "or open Settings and choose a different model."
+                ),
+            }
+        if is_busy:
+            return 503, {
+                "error_type": "model_busy",
+                "retryable": True,
+                "error": (
+                    "This AI service is temporarily busy. Please try again, or open "
+                    "Settings and choose a different model."
+                ),
+            }
+        return 500, {
+            "error_type": "generation_error",
+            "retryable": True,
+            "error": (
+                "Quasar could not complete this request. Please try again, or open "
+                "Settings and choose a different model."
+            ),
         }
 
     if stage == "generation":
@@ -704,6 +762,7 @@ index_status = _validate_index()
 @app.errorhandler(Exception)
 def handle_error(e):
     if isinstance(e, HTTPException):
+        g.error_category = "http_error"
         return jsonify({
             "error_type": "http_error",
             "retryable": e.code in (429, 500, 502, 503, 504),
@@ -711,9 +770,18 @@ def handle_error(e):
             "request_id": getattr(g, "request_id", None),
         }), e.code
 
-    traceback.print_exc()
+    original = getattr(e, "original", e)
     status, payload = _safe_error_payload(e)
+    category = payload.get("error_type") or classify_error(original)
+    g.error_category = category
     payload["request_id"] = getattr(g, "request_id", None)
+    # Log only safe metadata: never raw provider messages, prompts or keys.
+    print(
+        f"[error] request_id={getattr(g, 'request_id', None)} "
+        f"endpoint={request.path} error_type={type(original).__name__} "
+        f"error_category={category} status={status}",
+        flush=True,
+    )
     return jsonify(payload), status
 
 
@@ -769,9 +837,11 @@ def add_request_diagnostics(response):
         latency.log_stage(
             "total_duration",
             latency.elapsed_ms(perf_start),
-            success=response.status_code < 500,
+            success=response.status_code < 400,
             model=getattr(g, "selected_model", None),
             status=response.status_code,
+            error_category=getattr(g, "error_category", None),
+            thinking_level=getattr(g, "selected_thinking_level", None),
         )
 
     log_parts = [
@@ -960,6 +1030,7 @@ def ask_gemini():
     # actually chose (never silently substituted).
     g.selected_model = model
     thinking_level = normalize_thinking_level(model, data.get("thinking_level"))
+    g.selected_thinking_level = thinking_level
 
     # Validate and process uploaded files
     raw_files = data.get("files", [])
@@ -1009,24 +1080,26 @@ def ask_gemini():
         history_items=len(history),
     )
 
-    config_kwargs = {
-        "system_instruction": DISPLAY_INSTRUCTIONS,
-        "http_options": types.HttpOptions(
-            timeout=REQUEST_TIMEOUT,
-            retry_options=types.HttpRetryOptions(attempts=2)
-        ),
-    }
-    if supports_thinking(model) and thinking_level:
-        config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=thinking_level)
+    plain_budget = _task_budget("answer_with_attachments" if valid_files else "answer")
+    config = _build_config(
+        model,
+        None,
+        plain_budget,
+        REQUEST_TIMEOUT_MS,
+        thinking_level=thinking_level,
+        attempts=2,
+        system_instruction=DISPLAY_INSTRUCTIONS,
+    )
 
     generation_start = time.perf_counter()
     try:
         response = client.models.generate_content(
             model=model,
             contents=contents,
-            config=types.GenerateContentConfig(**config_kwargs),
+            config=config,
         )
     except Exception as exc:
+        error_category = classify_error(exc)
         latency.log_stage(
             "generation",
             latency.elapsed_ms(generation_start),
@@ -1035,8 +1108,27 @@ def ask_gemini():
             selected_model=model,
             thinking_level=thinking_level,
             error_type=type(exc).__name__,
+            error_category=error_category,
         )
+        exc.stage = "plain_generation"
         raise
+    try:
+        text = response_text_or_raise(response, model)
+    except Exception as exc:
+        error_category = classify_error(exc)
+        latency.log_stage(
+            "generation",
+            latency.elapsed_ms(generation_start),
+            success=False,
+            model=model,
+            selected_model=model,
+            thinking_level=thinking_level,
+            error_type=type(exc).__name__,
+            error_category=error_category,
+        )
+        exc.stage = "plain_generation"
+        raise
+
     latency.log_stage(
         "generation",
         latency.elapsed_ms(generation_start),
@@ -1046,7 +1138,6 @@ def ask_gemini():
         thinking_level=thinking_level,
     )
 
-    text = response_text_or_raise(response, model)
     if valid_files and looks_like_image_error(text):
         return jsonify({
             "response": (
