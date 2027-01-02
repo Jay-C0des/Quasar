@@ -16,7 +16,7 @@ from google.genai import types
 
 import model_registry as reg
 import latency
-from ai_gateway import generate as gw_generate, fallback_chain, classify_complexity, AUTO_ROUTING, FALLBACK_ENABLED, ATTEMPT_TIMEOUT, TOTAL_TIMEOUT_MS
+from ai_gateway import generate as gw_generate, generate_with_key_fallback, _call_with_key, fallback_chain, classify_complexity, AUTO_ROUTING, FALLBACK_ENABLED, ATTEMPT_TIMEOUT, TOTAL_TIMEOUT_MS
 from model_registry import (
     THINKING_LOW,
     default_model_id,

@@ -42,7 +42,7 @@ from step5_generate import (
 )
 from visual_search import select_diagram
 from visual_index import get_diagram, resolve_diagram_image_path
-from ai_gateway import classify_error
+from ai_gateway import classify_error, generate_with_key_fallback
 import latency
 
 app = Flask(__name__)
@@ -1093,10 +1093,11 @@ def ask_gemini():
 
     generation_start = time.perf_counter()
     try:
-        response = client.models.generate_content(
-            model=model,
-            contents=contents,
-            config=config,
+        text = generate_with_key_fallback(
+            lambda key: _call_with_key(key, model, contents, config),
+            min_tier=2,
+            max_attempts=3,
+            total_timeout_ms=REQUEST_TIMEOUT_MS,
         )
     except Exception as exc:
         error_category = classify_error(exc)
@@ -1108,23 +1109,6 @@ def ask_gemini():
             selected_model=model,
             thinking_level=thinking_level,
             error_type=type(exc).__name__,
-            error_category=error_category,
-        )
-        exc.stage = "plain_generation"
-        raise
-    try:
-        text = response_text_or_raise(response, model)
-    except Exception as exc:
-        error_category = classify_error(exc)
-        latency.log_stage(
-            "generation",
-            latency.elapsed_ms(generation_start),
-            success=False,
-            model=model,
-            selected_model=model,
-            thinking_level=thinking_level,
-            error_type=type(exc).__name__,
-            error_category=error_category,
         )
         exc.stage = "plain_generation"
         raise

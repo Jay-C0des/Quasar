@@ -1013,11 +1013,6 @@
                     </select>
                 </div>
 
-                <div id="thinkingBox">
-                    <label class="form-label text-secondary mb-1">Thinking 🧠</label>
-                    <select class="form-select" id="thinkingSelect"></select>
-                </div>
-
                 <div id="styleBox" style="display:none">
                     <label class="form-label text-secondary mb-1">Style ✍️</label>
                     <select class="form-select" id="styleSelect">
@@ -1149,37 +1144,7 @@ function modelSpec(apiId) {
     return MODEL_REGISTRY.find(m => m.api_id === apiId) || null;
 }
 
-function populateThinkingLevels(preferred) {
-    const sel = $("thinkingSelect");
-    if (!sel) return;
-    const spec = modelSpec($("modelSelect").value);
-    const levels = (spec && spec.thinking_levels) || [];
-    const fallback = (spec && spec.default_thinking_level) || null;
-    sel.innerHTML = "";
-    for (const level of levels) {
-        const opt = document.createElement("option");
-        opt.value = level;
-        opt.textContent = THINKING_LABELS[level] || level;
-        sel.appendChild(opt);
-    }
-    const target = levels.includes(preferred) ? preferred : fallback;
-    if (target && levels.includes(target)) sel.value = target;
-    sel.disabled = levels.length === 0;
-}
 
-mermaid.initialize({ startOnLoad: false, theme: "dark" });
-marked.setOptions({ breaks: true });
-
-/* ---------- Constants and storage helpers ---------- */
-const LS_CHATS = "quasar_chats_v1";
-const LS_ACTIVE = "quasar_active_v1";
-const LS_SETTINGS = "quasar_settings_v1";
-const MAX_CHATS = 50;
-const HISTORY_TURNS = 6;
-
-const ALLOWED_EXT = ["png", "jpg", "jpeg", "pdf"];
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const MAX_FILES = 10;
 
 function lsGet(key, fallback) {
     try {
@@ -2061,7 +2026,6 @@ function saveSettings() {
         mode: $("modeSelect").value,
         style: $("styleSelect").value,
         model: $("modelSelect").value,
-        thinking: $("thinkingSelect") ? $("thinkingSelect").value : null,
         source: $("sourceSelect").value,
         custom: $("customText").value,
         theme: document.body.dataset.theme || "dark",
@@ -2075,9 +2039,6 @@ function loadSettings() {
     setSelect($("modeSelect"), s.mode);
     setSelect($("styleSelect"), s.style);
     setSelect($("modelSelect"), s.model);
-    // Populate thinking levels for the (possibly restored) model, then apply
-    // the saved level when the model still supports it.
-    populateThinkingLevels(s.thinking);
     applyAppearance(s.theme || "dark", s.accent || "purple");
 
     if (typeof s.custom === "string") {
@@ -2117,14 +2078,12 @@ function updateSettingsUI() {
         if (id === "modelSelect") {
             // Repopulate the thinking levels for the newly selected model before
             // the settings are saved, so only supported levels are offered.
-            populateThinkingLevels(null);
-        }
+            
         updateSettingsUI();
         saveSettings();
     })
 );
 
-$("thinkingSelect").addEventListener("change", saveSettings);
 
 $("customText").addEventListener("input", saveSettings);
 
@@ -2507,7 +2466,8 @@ async function send() {
 
     const mode = $("modeSelect").value;
     const model = $("modelSelect").value;
-    const thinkingLevel = $("thinkingSelect") ? $("thinkingSelect").value : null;
+    # Thinking UI removed - use default MEDIUM level for SDK compatibility
+    const thinkingLevel = "MEDIUM";
     const style = $("styleSelect").value;
     const custom = $("customText").value;
     const source = $("sourceSelect").value;
