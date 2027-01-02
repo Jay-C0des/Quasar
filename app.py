@@ -133,7 +133,7 @@ def _trim_rate_log(log: List[float]) -> List[float]:
     if len(log) <= _RATE_LOG_MAX_ENTRIES:
         return log
     # Keep the most recent entries
-    return log[-_:RATE_LOG_MAX_ENTRIES:]
+    return log[-_RATE_LOG_MAX_ENTRIES:]
 
 
 def is_rate_limited(ip, operation_type="text"):
