@@ -1161,6 +1161,15 @@ function lsSet(key, value) {
 }
 
 /* ---------- State ---------- */
+const LS_CHATS = "quasar.chats.v1";
+const LS_ACTIVE = "quasar.activeChat.v1";
+const LS_SETTINGS = "quasar.settings.v1";
+const MAX_CHATS = 100;
+const MAX_FILES = 5;
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const HISTORY_TURNS = 10;
+const ALLOWED_EXT = [".png", ".jpg", ".jpeg", ".pdf"];
+
 let chats = lsGet(LS_CHATS, []);
 if (!Array.isArray(chats)) chats = [];
 
