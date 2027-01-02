@@ -2073,7 +2073,7 @@ function updateSettingsUI() {
         : "Plain Gemini";
 }
 
-["modeSelect", "styleSelect", "modelSelect", "sourceSelect"].forEach(id =>
+["modeSelect", "styleSelect", "modelSelect", "sourceSelect"].forEach(id => {
     $(id).addEventListener("change", () => {
         if (id === "modelSelect") {
             // Repopulate the thinking levels for the newly selected model before
@@ -2081,8 +2081,9 @@ function updateSettingsUI() {
             
         updateSettingsUI();
         saveSettings();
-    })
-);
+        }
+    });
+});
 
 
 $("customText").addEventListener("input", saveSettings);
