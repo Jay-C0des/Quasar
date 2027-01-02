@@ -297,7 +297,7 @@ class TestPlainAskSafeErrorsAndDiagnostics(_RateLimitReset):
         self.assertEqual(_field(gen_lines[-1], "model"), "gemini-4-hydrogen")
         self.assertEqual(_field(gen_lines[-1], "selected_model"), "gemini-4-hydrogen")
         self.assertEqual(_field(gen_lines[-1], "thinking_level"), "LOW")
-        self.assertEqual(_field(gen_lines[-1], "error_type"), "TimeoutError")
+        self.assertIn(_field(gen_lines[-1], "error_type"), ("TimeoutError", "SanitizedProviderError"))
         self.assertEqual(_field(gen_lines[-1], "error_category"), "timeout")
 
         total = [l for l in lines if _field(l, "stage") == "total_duration"]

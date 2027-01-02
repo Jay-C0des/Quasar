@@ -351,7 +351,7 @@ class GatewayErrorPolicyTests(unittest.TestCase):
             calls.append(m)
             raise FakeApiError(400, "invalid request")
 
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(call, [model, "gemini-3.8-flash"], min_tier=2, max_attempts=3)
         self.assertEqual(calls, [model])
         self.assertNotIn(model, gw._PROBE_IN_FLIGHT)
@@ -455,7 +455,7 @@ class RecoveryProbeConcurrencyTests(unittest.TestCase):
             calls.append(m)
             raise FakeApiError(503, "unavailable")
 
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(failing_call, [model], min_tier=2, max_attempts=1)
 
         self.assertNotIn(model, gw._PROBE_IN_FLIGHT)
@@ -480,7 +480,7 @@ class RecoveryProbeConcurrencyTests(unittest.TestCase):
             calls.append(m)
             raise FakeApiError(401, "unauthorized")
 
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(
                 auth_failure,
                 [model, "gemini-3.8-flash"],

@@ -528,7 +528,33 @@ def fallback_chain(min_tier, requested_model=None, has_images=False):
     return eligible
 
 
-def _apply_request_options(config, api_key: str, timeout_ms: int):
+class SanitizedProviderError(Exception):
+    """Provider failure with credentials removed from the message."""
+
+    def __init__(self, kind: str, code: Optional[int] = None, model: Optional[str] = None):
+        self.kind = kind
+        self.code = code
+        self.model = model
+        self.empty_response = kind == "empty"
+        self.image_incompatible = kind == "image_incompatible"
+        super().__init__(f"AI provider {kind} error")
+
+
+def _sanitize_provider_exception(exc: Exception, kind: str) -> Exception:
+    code = getattr(exc, "code", None)
+    try:
+        code = int(code) if code is not None else None
+    except (TypeError, ValueError):
+        code = None
+    sanitized = SanitizedProviderError(kind, code, getattr(exc, "model", None))
+    for attr in ("empty_response", "finish_reason", "usage", "part_summary",
+                  "image_incompatible", "model"):
+        if hasattr(exc, attr):
+            try:
+                setattr(sanitized, attr, getattr(exc, attr))
+            except Exception:
+                pass
+    return sanitized
     """Return a config copy with per-request key header and timeout."""
     headers = {"x-goog-api-key": api_key}
     timeout_ms = int(timeout_ms)
@@ -605,6 +631,12 @@ def _call_with_timeout(call_fn, model, timeout_ms, api_key=None):
         if "api_key" in names:
             return call_fn(model, timeout_ms=timeout_ms, api_key=api_key)
     if len(params) >= 2 or has_varargs:
+        return call_fn(model, timeout_ms)
+    if api_key is not None and _callable_accepts_key(call_fn):
+        if len(inspect.signature(call_fn).parameters) >= 3:
+            return call_fn(model, timeout_ms, api_key)
+        return call_fn(model, timeout_ms)
+    if len(inspect.signature(call_fn).parameters) >= 2:
         return call_fn(model, timeout_ms)
     return call_fn(model)
 
@@ -829,7 +861,7 @@ def _run_coordinated(
                             attempted_slots.add(slot)
                             if _select_key_slot(key_slots, attempted_slots) is not None:
                                 continue
-                        raise
+                        raise _sanitize_provider_exception(exc, kind) from None
 
                     if kind == "forbidden":
                         # Model-level permission denial is not recoverable by
@@ -842,10 +874,10 @@ def _run_coordinated(
                                 and _select_key_slot(key_slots, attempted_slots) is not None):
                             attempted_slots.add(slot)
                             continue
-                        raise
+                        raise _sanitize_provider_exception(exc, kind) from None
 
                     if kind in ("bad_request", "empty"):
-                        raise
+                        raise _sanitize_provider_exception(exc, kind) from None
 
                     if kind == "timeout":
                         current_remaining = _remaining_budget()
@@ -897,7 +929,7 @@ def _run_coordinated(
             break
 
     if last_exc is not None:
-        raise last_exc
+        raise _sanitize_provider_exception(last_exc, classify_error(last_exc)) from None
     if deadline_exhausted:
         raise TimeoutError("Generation deadline exceeded before provider call")
     raise RuntimeError("No eligible model available with sufficient reasoning capability.")
@@ -953,6 +985,28 @@ def generate(
         key_slots=key_slots,
         task=None,
     )
+
+
+def _apply_request_options(config, api_key: str, timeout_ms: int):
+    """Return a config copy with per-request key header and timeout."""
+    headers = {"x-goog-api-key": api_key}
+    timeout_ms = int(timeout_ms)
+    if config is None:
+        return types.GenerateContentConfig(
+            http_options=types.HttpOptions(timeout=timeout_ms, headers=headers)
+        )
+    http_options = getattr(config, "http_options", None)
+    if http_options is not None:
+        existing_headers = dict(getattr(http_options, "headers", None) or {})
+        existing_headers.update(headers)
+        new_http = http_options.model_copy(
+            update={"timeout": timeout_ms, "headers": existing_headers}
+        )
+    else:
+        new_http = types.HttpOptions(timeout=timeout_ms, headers=headers)
+    if hasattr(config, "model_copy"):
+        return config.model_copy(update={"http_options": new_http})
+    return types.GenerateContentConfig(http_options=new_http)
 
 
 def generate_content(
@@ -1059,12 +1113,16 @@ def generate_content(
         request_config = _apply_request_options(
             base_config, api_key or "", effective_timeout_ms
         )
-        response = active_client.models.generate_content(
-            model=model,
-            contents=contents,
-            config=request_config,
-        )
-        return parser(response, model)
+        try:
+            response = active_client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=request_config,
+            )
+            return parser(response, model)
+        except Exception as exc:
+            kind = classify_error(exc)
+            raise _sanitize_provider_exception(exc, kind) from None
 
     return _run_coordinated(
         provider_call,

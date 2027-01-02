@@ -108,7 +108,7 @@ class TestGenerate(unittest.TestCase):
     def test_auth_raises(self):
         def cf(model, timeout_ms=None):
             raise FakeApiError(401, "auth")
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(cf, ["gemini-4-hydrogen"], min_tier=3)
 
     def test_max_attempts(self):
@@ -118,7 +118,7 @@ class TestGenerate(unittest.TestCase):
 
         def cf(model, timeout_ms=None):
             raise FakeApiError(503, "svc")
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(cf, ["gemini-4-hydrogen", "gemini-3.8-flash"], min_tier=2)
         gw.MAX_ATTEMPTS = 3
 
@@ -152,7 +152,7 @@ class TestImageFallback(unittest.TestCase):
             exc.image_incompatible = True
             raise exc
 
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(call_fn, ["gemini-3.5-flash-lite"], min_tier=1)
 
 
@@ -184,7 +184,7 @@ class TestDeadlines(unittest.TestCase):
                 raise FakeApiError(504, "timeout")
             return "ok"
 
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(cf, ["gemini-4-hydrogen", "gemini-3.8-flash"], min_tier=2,
                        attempt_timeout_ms=2000, total_timeout_ms=100)
         self.assertEqual(calls, ["gemini-4-hydrogen"])
@@ -219,7 +219,7 @@ class TestDeadlines(unittest.TestCase):
         def cf(model, timeout_ms=None):
             raise FakeApiError(504, "timeout")
 
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(cf, ["gemini-4-hydrogen", "gemini-3.8-flash"], min_tier=2,
                        attempt_timeout_ms=2000, total_timeout_ms=5000)
 
@@ -230,7 +230,7 @@ class TestDeadlines(unittest.TestCase):
             calls.append(model)
             raise FakeApiError(401, "auth")
 
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(cf, ["gemini-4-hydrogen", "gemini-3.8-flash"], min_tier=2,
                        attempt_timeout_ms=2000, total_timeout_ms=5000)
         self.assertEqual(len(calls), 1)
@@ -306,7 +306,7 @@ class TestKeyRotation(unittest.TestCase):
             calls.append(api_key)
             raise FakeApiError(401, "unauthorized")
 
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             self._run(provider, max_calls=4)
         self.assertEqual(calls, ["key-one", "key-two"])
 
@@ -338,16 +338,62 @@ class TestKeyRotation(unittest.TestCase):
     def test_no_key_in_exception_or_logs(self):
         import io
         from contextlib import redirect_stdout
+        import traceback
         out = io.StringIO()
+        calls = []
+
+        def provider(model, api_key, timeout_ms):
+            calls.append(api_key)
+            if len(calls) == 1:
+                raise FakeApiError(401, "bad key key-one")
+            raise FakeApiError(401, "bad key key-two")
+
         with redirect_stdout(out):
-            with self.assertRaises(FakeApiError) as ctx:
-                self._run(lambda model, api_key, timeout_ms: (
-                    (_ for _ in ()).throw(
-                        FakeApiError(401, f"bad key {api_key}")
-                    )
-                ))
+            try:
+                self._run(provider, max_calls=4)
+            except Exception as exc:
+                tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
         self.assertNotIn("key-one", out.getvalue())
-        self.assertNotIn("key-one", str(ctx.exception))
+        self.assertNotIn("key-two", out.getvalue())
+        self.assertNotIn("key-one", tb)
+        self.assertNotIn("key-two", tb)
+        self.assertEqual(calls, ["key-one", "key-two"])
+
+
+class TestSdkBoundary(unittest.TestCase):
+    def test_sdk_sends_rotated_key_with_mock_transport(self):
+        import httpx
+        from google import genai
+        from google.genai import types
+
+        seen = []
+
+        def handler(request):
+            seen.append(request.headers.get("x-goog-api-key"))
+            body = {
+                "candidates": [{
+                    "content": {"parts": [{"text": "ok"}], "role": "model"},
+                    "finishReason": "STOP",
+                }]
+            }
+            return httpx.Response(200, json=body)
+
+        client = genai.Client(
+            api_key="default-key",
+            http_options=types.HttpOptions(
+                httpx_client=httpx.Client(transport=httpx.MockTransport(handler))
+            ),
+        )
+        config = types.GenerateContentConfig(
+            http_options=types.HttpOptions(
+                headers={"x-goog-api-key": "rotated-key"}, timeout=1000
+            )
+        )
+        result = client.models.generate_content(
+            model="gemini-2.0-flash", contents="hi", config=config
+        )
+        self.assertEqual(result.text, "ok")
+        self.assertEqual(seen, ["rotated-key"])
 
 
 class TestSdkHeaderOverride(unittest.TestCase):

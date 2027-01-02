@@ -560,7 +560,7 @@ class TestGatewayFallbackInstrumentationAndBounds(unittest.TestCase):
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            with self.assertRaises(FakeApiError):
+            with self.assertRaises(gw.SanitizedProviderError):
                 gw.generate(
                     call_fn, ["gemini-4-hydrogen", "gemini-3.8-flash"],
                     min_tier=2, max_attempts=3,
@@ -596,7 +596,7 @@ class TestGatewayFallbackInstrumentationAndBounds(unittest.TestCase):
             calls.append(model)
             raise FakeApiError(429, "rate limit")
 
-        with self.assertRaises(FakeApiError):
+        with self.assertRaises(gw.SanitizedProviderError):
             gw.generate(call_fn, models, min_tier=2, max_attempts=99)
         self.assertEqual(len(calls), 10)
 
@@ -611,7 +611,7 @@ class TestGatewayFallbackInstrumentationAndBounds(unittest.TestCase):
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            with self.assertRaises(FakeApiError):
+            with self.assertRaises(gw.SanitizedProviderError):
                 gw.generate(
                     call_fn, ["gemini-4-hydrogen", "gemini-3.8-flash"],
                     min_tier=2, max_attempts=3,
