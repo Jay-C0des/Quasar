@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import threading
 import time
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, validator
@@ -12,6 +13,7 @@ except ImportError:  # the router is optional; fallback_plan() still answers
     Groq = None
 
 from step4_retrieve import list_sources
+import latency
 
 load_dotenv()
 
@@ -20,6 +22,33 @@ ROUTER_MODEL = os.getenv("GROQ_ROUTER_MODEL", "openai/gpt-oss-20b")
 # Configurable router output-token cap.  Default ~900 tokens; bounds-checked at load time.
 ROUTER_MAX_TOKENS = int(os.getenv("GROQ_ROUTER_MAX_TOKENS", "900"))
 ROUTER_MAX_TOKENS = max(100, min(ROUTER_MAX_TOKENS, 2500))
+
+# Reuse one Groq client per process (rather than constructing one per attempt).
+# The cached key includes the client class so tests that monkeypatch ``Groq``
+# get a fresh client, and the API key so credential changes are honoured.
+_GROQ_CLIENT_LOCK = threading.Lock()
+_GROQ_CLIENT = None
+_GROQ_CLIENT_KEY = None
+
+
+def _reset_groq_client():
+    global _GROQ_CLIENT, _GROQ_CLIENT_KEY
+    with _GROQ_CLIENT_LOCK:
+        _GROQ_CLIENT = None
+        _GROQ_CLIENT_KEY = None
+
+
+def _get_groq_client():
+    """Return a lazily-created, process-local Groq client, or ``None``."""
+    global _GROQ_CLIENT, _GROQ_CLIENT_KEY
+    if Groq is None:
+        return None
+    key = (Groq, os.getenv("GROQ_API_KEY"))
+    with _GROQ_CLIENT_LOCK:
+        if _GROQ_CLIENT is None or _GROQ_CLIENT_KEY != key:
+            _GROQ_CLIENT = Groq(api_key=key[1], timeout=15.0, max_retries=0)
+            _GROQ_CLIENT_KEY = key
+        return _GROQ_CLIENT
 
 # Observability: track router performance and failures
 router_latency_total = 0.0
@@ -443,7 +472,28 @@ def apply_explicit_overrides(plan, message, history=None):
         if from_history:
             units, inherited = from_history, True
 
-    resolved_sources, missing_sources = resolve_units(units)
+    source_start = time.perf_counter()
+    try:
+        resolved_sources, missing_sources = resolve_units(units)
+    except Exception as exc:
+        latency.log_stage(
+            "source_resolution",
+            latency.elapsed_ms(source_start),
+            success=False,
+            model="deterministic",
+            error_type=type(exc).__name__,
+        )
+        raise
+    latency.log_stage(
+        "source_resolution",
+        latency.elapsed_ms(source_start),
+        success=True,
+        model="deterministic",
+        units=units,
+        resolved=len(resolved_sources),
+        missing=len(missing_sources),
+        inherited=inherited,
+    )
     plan["explicit_units"] = units
     plan["explicit_sources"] = resolved_sources
     plan["missing_unit_sources"] = missing_sources
@@ -456,6 +506,197 @@ def apply_explicit_overrides(plan, message, history=None):
     if plan["unit_only_request"]:
         plan["topics"] = [f"Unit {n}" for n in signals["units"]]
 
+    return plan
+
+
+# --- Conservative deterministic planner fast path --------------------------
+# Ordinary, self-contained concept questions do not need an extra Groq round
+# trip before retrieval.  Anything conversational, multi-part, formatting-heavy,
+# computational or question-generating stays on the full AI planner path.
+FAST_PATH_PATTERNS = (
+    (
+        re.compile(
+            r"^(?:please\s+)?(?:what\s+is\s+the\s+)?difference\s+between\s+(.+?)[.!?]*$",
+            re.IGNORECASE,
+        ),
+        "compare",
+    ),
+    (
+        re.compile(
+            r"^(?:please\s+)?(?:differentiate|distinguish)\s+(?:between\s+)?(.+?)[.!?]*$",
+            re.IGNORECASE,
+        ),
+        "compare",
+    ),
+    (
+        re.compile(r"^(?:please\s+)?compare\s+(.+?)[.!?]*$", re.IGNORECASE),
+        "compare",
+    ),
+    (
+        re.compile(r"^(?:please\s+)?explain\s+(.+?)[.!?]*$", re.IGNORECASE),
+        "concept",
+    ),
+    (
+        re.compile(r"^(?:please\s+)?describe\s+(.+?)[.!?]*$", re.IGNORECASE),
+        "concept",
+    ),
+    (
+        re.compile(r"^(?:please\s+)?define\s+(.+?)[.!?]*$", re.IGNORECASE),
+        "concept",
+    ),
+    (
+        re.compile(r"^(?:please\s+)?what\s+(?:is|are)\s+(.+?)[.!?]*$", re.IGNORECASE),
+        "concept",
+    ),
+)
+
+# Words/cues that signal multi-part, context-dependent, computational,
+# formatting or conversational requests.  Hitting any of these defers to the
+# AI planner instead of guessing.
+FAST_PATH_COMPLEX_RE = re.compile(
+    r"\b(?:also|additionally|moreover|furthermore|then|besides|"
+    r"multiple|several|all|each|every|both|"
+    r"list|enumerate|steps?|procedure|algorithm|flowchart|diagram|"
+    r"table|column|columns|format|formatting|bullet|bullets|paragraph|paragraphs|"
+    r"translate|language|essay|report|summary|summarize|summarise|overview|"
+    r"questions?|mcq|mcqs|quiz|problems?|numerical|"
+    r"derive|derivation|prove|proof|calculate|compute|solve|evaluate|"
+    r"simple|simply|brief|briefly|concise|example|examples|analogy|intuition|"
+    r"eli5|beginner|exam|test|like\s+i'?m\s+5|short|long|tone|"
+    r"details?|detailed|step\s+by\s+step|"
+    r"compare\s+and|contrast\s+and|relate|relationship\s+between|"
+    r"what\s+happens|why|how)\b",
+    re.IGNORECASE,
+)
+
+COMPARE_SPLIT_RE = re.compile(r"\s+(?:and|with|vs\.?|versus)\s+|\s*&\s*", re.IGNORECASE)
+
+
+def _strip_unit_references(message):
+    """Remove 'in Unit 4' / 'from Unit 2' clauses from a routing query while
+    preserving the unit text in the original message for override parsing."""
+    _, spans = _find_unit_spans(message)
+    if not spans:
+        return message.strip()
+    pieces = []
+    last = 0
+    for start, end in spans:
+        prefix = message[last:start]
+        prefix = re.sub(r"\s*\b(?:in|from|for|of|on)\s*$", "", prefix, flags=re.IGNORECASE)
+        pieces.append(prefix)
+        last = end
+    pieces.append(message[last:])
+    return re.sub(r"\s+", " ", "".join(pieces)).strip()
+
+
+def _strip_topic_article(topic):
+    topic = re.sub(r"\s+", " ", str(topic or "")).strip(" \t\r\n.,!?;:")
+    topic = re.sub(r"^(?:a|an|the)\s+", "", topic, flags=re.IGNORECASE).strip()
+    return topic
+
+
+def deterministic_plan(message, ui_style="auto", history=None):
+    """Return a validated answer plan for an unambiguous ordinary query.
+
+    Returns ``None`` whenever there is any signal that the full AI planner may
+    be needed.  Explicit units, sources, styles and history are still handled by
+    :func:`apply_explicit_overrides` after this returns.
+    """
+    raw_message = str(message or "").strip()
+    if not raw_message:
+        return None
+    if is_all_documents_summary(raw_message):
+        return None
+    if QUESTION_REQUEST.search(raw_message):
+        return None
+    if len(raw_message.split()) > 30:
+        return None
+    if len(re.findall(r"[.!?]", raw_message)) > 1:
+        return None
+    if re.search(r"[;,\n\r]", raw_message):
+        return None
+    if FOLLOWUP_CUES_RE.search(raw_message):
+        return None
+    if FAST_PATH_COMPLEX_RE.search(raw_message):
+        return None
+
+    working = _strip_unit_references(raw_message)
+    if not working:
+        return None
+
+    matched = None
+    for pattern, kind in FAST_PATH_PATTERNS:
+        match = pattern.match(working)
+        if match:
+            matched = (match.group(1).strip(), kind)
+            break
+    if not matched:
+        return None
+
+    rest, kind = matched
+    if not rest or not re.search(r"[a-zA-Z]", rest):
+        return None
+
+    if kind == "compare":
+        if re.search(r"[;,\n\r]", rest):
+            return None
+        parts = [p.strip(" .,!?;:") for p in COMPARE_SPLIT_RE.split(rest) if p.strip(" .,!?;:")]
+        if len(parts) != 2:
+            return None
+        part_a, part_b = parts
+        words_a = part_a.split()
+        words_b = part_b.split()
+        # "intrinsic and extrinsic semiconductors" -> carry the shared noun.
+        if len(words_a) == 1 and len(words_b) > 1:
+            part_a_topic = f"{part_a} {words_b[-1]}"
+        else:
+            part_a_topic = part_a
+        topic_a = _strip_topic_article(part_a_topic)
+        topic_b = _strip_topic_article(part_b)
+        if not topic_a or not topic_b:
+            return None
+        topics = [topic_a[:60], topic_b[:60]]
+        queries = [topic_a[:200], topic_b[:200]]
+    else:
+        if re.search(r"\band\b", rest, flags=re.IGNORECASE) or "&" in rest:
+            return None
+        topic = _strip_topic_article(rest)
+        if not topic:
+            return None
+        topics = [topic[:60]]
+        queries = [topic[:200]]
+
+    style = ui_style if ui_style in EXPLICIT_STYLES else "standard"
+    raw = {
+        "intent": "answer",
+        "topics": topics,
+        "retrieval_queries": queries,
+        "style": style,
+        "format_notes": "",
+        "question_spec": None,
+    }
+    plan = _clean(raw, raw_message, ui_style)
+    if plan is not None:
+        plan["planner"] = "deterministic_fast_path"
+    return plan
+
+
+def is_deterministic_fast_path(message, ui_style="auto", history=None):
+    """Whether ``deterministic_plan`` would handle this message locally."""
+    return deterministic_plan(message, ui_style, history) is not None
+
+
+def _finalize_plan(plan, message, history):
+    """Apply explicit overrides and emit the shared explicit-signal log."""
+    plan = apply_explicit_overrides(plan, message, history)
+    spec = plan.get("question_spec") or {}
+    print(
+        f"[explicit signals] units={plan.get('explicit_units')} "
+        f"sources={plan.get('explicit_sources')} missing={plan.get('missing_unit_sources')} "
+        f"inherited={plan.get('explicit_units_inherited')} "
+        f"bloom={spec.get('bloom_levels')} count={spec.get('count')} types={spec.get('question_types')}",
+        flush=True,
+    )
     return plan
 
 
@@ -567,9 +808,31 @@ def _clean(raw, message, ui_style):
 
 def plan_request(message, ui_style="auto", history=None):
     history = history or []
+    plan_start = time.perf_counter()
 
     if is_all_documents_summary(message):
-        return all_documents_summary_plan(ui_style)
+        plan = all_documents_summary_plan(ui_style)
+        latency.log_stage(
+            "query_planning",
+            latency.elapsed_ms(plan_start),
+            success=True,
+            model="deterministic",
+            planner="all_documents_summary",
+        )
+        return plan
+
+    fast_plan = deterministic_plan(message, ui_style, history)
+    if fast_plan is not None:
+        print("[router] deterministic fast path selected (no provider call)", flush=True)
+        plan = _finalize_plan(fast_plan, message, history)
+        latency.log_stage(
+            "query_planning",
+            latency.elapsed_ms(plan_start),
+            success=True,
+            model="deterministic",
+            planner="fast_path",
+        )
+        return plan
 
     payload = {"message": message[:1500]}
     recent = [{"role": h["role"], "text": h["text"][:500]} for h in history[-4:]]
@@ -580,8 +843,11 @@ def plan_request(message, ui_style="auto", history=None):
     for attempt in range(2):
         if Groq is None:
             break
+        attempt_start = time.perf_counter()
         try:
-            client = Groq(api_key=os.getenv("GROQ_API_KEY"), timeout=15.0, max_retries=0)
+            client = _get_groq_client()
+            if client is None:
+                break
             resp = client.chat.completions.create(
                 model=ROUTER_MODEL,
                 messages=[
@@ -597,9 +863,32 @@ def plan_request(message, ui_style="auto", history=None):
             cleaned = _clean(raw, message, ui_style)
             if cleaned is not None:
                 plan = cleaned
+                latency.log_stage(
+                    "router_attempt",
+                    latency.elapsed_ms(attempt_start),
+                    success=True,
+                    model=ROUTER_MODEL,
+                    attempt=attempt + 1,
+                )
                 break
+            latency.log_stage(
+                "router_attempt",
+                latency.elapsed_ms(attempt_start),
+                success=False,
+                model=ROUTER_MODEL,
+                attempt=attempt + 1,
+                error_type="invalid_plan",
+            )
         except Exception as e:
-            print(f"[router] attempt {attempt + 1} failed: {type(e).__name__}: {e}", flush=True)
+            print(f"[router] attempt {attempt + 1} failed: {type(e).__name__}", flush=True)
+            latency.log_stage(
+                "router_attempt",
+                latency.elapsed_ms(attempt_start),
+                success=False,
+                model=ROUTER_MODEL,
+                attempt=attempt + 1,
+                error_type=type(e).__name__,
+            )
             if "429" in str(e) or "401" in str(e):
                 break
 
@@ -609,14 +898,13 @@ def plan_request(message, ui_style="auto", history=None):
         router_fallback_routings += 1
         plan = fallback_plan(ui_style, message, history)
 
-    plan = apply_explicit_overrides(plan, message, history)
-    spec = plan.get("question_spec") or {}
-    print(
-        f"[explicit signals] units={plan.get('explicit_units')} "
-        f"sources={plan.get('explicit_sources')} missing={plan.get('missing_unit_sources')} "
-        f"inherited={plan.get('explicit_units_inherited')} "
-        f"bloom={spec.get('bloom_levels')} count={spec.get('count')} types={spec.get('question_types')}",
-        flush=True,
+    plan = _finalize_plan(plan, message, history)
+    latency.log_stage(
+        "query_planning",
+        latency.elapsed_ms(plan_start),
+        success=bool(plan.get("routed")),
+        model=ROUTER_MODEL if plan.get("routed") else "keyword_fallback",
+        planner="groq_router" if plan.get("routed") else "keyword_fallback",
     )
     return plan
 

@@ -15,6 +15,7 @@ from step4_retrieve import (
 from google.genai import types
 
 import model_registry as reg
+import latency
 from ai_gateway import generate as gw_generate, fallback_chain, classify_complexity, AUTO_ROUTING, FALLBACK_ENABLED
 from model_registry import (
     THINKING_LOW,
@@ -40,6 +41,50 @@ QUESTION_VALIDATION_RETRIES = 1
 # the 65,536-token single-segment limit and the 32,768 non-streaming cap on
 # Carbon/Argon.
 GEMINI4_MIN_OUTPUT_TOKENS = 16384
+
+# Task-aware requested output budgets.  These are the base caps sent to models
+# that honour small output limits (Gemini 3).  For Gemini 4 the thinking budget
+# is counted against max_output_tokens and no model-registry/SDK metadata
+# provides a lower safe floor, so _build_config keeps the conservative 16,384
+# floor rather than risking truncated/empty answers or reduced reasoning room.
+GENERATION_BUDGETS = {
+    "answer": 1800,
+    "answer_with_attachments": 4000,
+    "questions": 3500,
+    "summary": 3000,
+    "upload_interpretation": 4000,
+}
+
+
+def _task_budget(task, has_attachments=False):
+    if task == "answer" and has_attachments:
+        return GENERATION_BUDGETS["answer_with_attachments"]
+    return GENERATION_BUDGETS.get(task, GENERATION_BUDGETS["answer"])
+
+
+def _build_prompt_timed(task, model, builder, *args, **kwargs):
+    """Build a prompt while recording its construction latency."""
+    start = time.perf_counter()
+    try:
+        prompt = builder(*args, **kwargs)
+    except Exception as exc:
+        latency.log_stage(
+            "prompt_construction",
+            latency.elapsed_ms(start),
+            success=False,
+            model=model,
+            task=task,
+            error_type=type(exc).__name__,
+        )
+        raise
+    latency.log_stage(
+        "prompt_construction",
+        latency.elapsed_ms(start),
+        success=True,
+        model=model,
+        task=task,
+    )
+    return prompt
 
 
 class EmptyResponseError(Exception):
@@ -666,7 +711,31 @@ def _generate(prompt, model, temperature, max_tokens, timeout=50000, image_files
         return response_text_or_raise(response, m)
 
     t1 = time.time()
-    text, used = gw_generate(call_fn, models, min_tier=min_tier)
+    gen_start = time.perf_counter()
+    effective_thinking = normalize_thinking_level(model, thinking_level) if supports_thinking(model) else None
+    try:
+        text, used = gw_generate(call_fn, models, min_tier=min_tier)
+    except Exception as exc:
+        latency.log_stage(
+            "generation",
+            latency.elapsed_ms(gen_start),
+            success=False,
+            model=model,
+            selected_model=model,
+            thinking_level=effective_thinking,
+            min_tier=min_tier,
+            error_type=type(exc).__name__,
+        )
+        raise
+    latency.log_stage(
+        "generation",
+        latency.elapsed_ms(gen_start),
+        success=True,
+        model=used,
+        selected_model=model,
+        thinking_level=effective_thinking,
+        min_tier=min_tier,
+    )
     print(f"[timing] gemini: {time.time()-t1:.1f}s model={used}", flush=True)
     return text
 
@@ -716,6 +785,20 @@ def interpret_uploads(question, files, model, thinking_level=None):
     - ``retrieval_queries``: search-oriented queries used exclusively for
       finding relevant course passages.
     """
+    stage_start = time.perf_counter()
+
+    def _done(payload, success=True, error=None):
+        latency.log_stage(
+            "upload_interpretation",
+            latency.elapsed_ms(stage_start),
+            success=success,
+            model=model,
+            selected_model=model,
+            thinking_level=THINKING_LOW,
+            error=error,
+        )
+        return payload
+
     parts = [types.Part(text=(
         "You are the input-understanding stage of an Engineering Physics course assistant. "
         "The student attached one or more files (images or PDFs) and wrote a short prompt. "
@@ -746,7 +829,7 @@ def interpret_uploads(question, files, model, thinking_level=None):
             model=model,
             contents=[types.Content(role="user", parts=parts)],
             config=_build_config(
-                model, 0, 4000, 120000,
+                model, 0, _task_budget("upload_interpretation"), 120000,
                 thinking_level=THINKING_LOW,
                 response_mime_type="application/json",
                 attempts=2,
@@ -755,42 +838,43 @@ def interpret_uploads(question, files, model, thinking_level=None):
     except Exception as exc:
         print(
             f"[uploads] understanding failed after {time.time()-t0:.1f}s: "
-            f"{type(exc).__name__}: {exc}",
+            f"{type(exc).__name__}",
             flush=True,
         )
-        return {
+        image_error = "image" if _is_image_unsupported(exc) else "read"
+        return _done({
             "original_request": question,
             "effective_question": question,
             "retrieval_queries": None,
-            "image_error": "image" if _is_image_unsupported(exc) else "read",
-        }
+            "image_error": image_error,
+        }, success=False, error=image_error)
 
     print(f"[uploads] understanding ok in {time.time()-t0:.1f}s", flush=True)
 
     raw = extract_response_text(response)
     if looks_like_image_error(raw):
-        return {"original_request": question, "effective_question": question,
-                "retrieval_queries": None, "image_error": "image"}
+        return _done({"original_request": question, "effective_question": question,
+                "retrieval_queries": None, "image_error": "image"}, success=False, error="image")
     try:
         data = json.loads(raw)
     except Exception:
-        return {"original_request": question, "effective_question": (raw or question)[:6000],
-                "retrieval_queries": None}
+        return _done({"original_request": question, "effective_question": (raw or question)[:6000],
+                "retrieval_queries": None}, success=False, error="json_parse")
 
     transcribed = str(data.get("question") or "").strip()
     if looks_like_image_error(transcribed):
-        return {"original_request": question, "effective_question": question,
-                "retrieval_queries": None, "image_error": "image"}
+        return _done({"original_request": question, "effective_question": question,
+                "retrieval_queries": None, "image_error": "image"}, success=False, error="image")
     queries = data.get("retrieval_queries")
     queries = (
         [str(q).strip()[:200] for q in queries if str(q).strip()][:3]
         if isinstance(queries, list) else None
     )
-    return {
+    return _done({
         "original_request": question,
         "effective_question": (transcribed or question)[:6000],
         "retrieval_queries": queries or None,
-    }
+    })
 
 
 def answer_routed(question, plan, custom_instruction="", source=None, history=None, model=None, files=None,
@@ -824,9 +908,12 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
                 "ingested and exported to the index.",
                 [],
             )
-        prompt = build_summary_prompt(question, hits, plan.get("format_notes", ""))
+        prompt = _build_prompt_timed(
+            "summary", selected_model, build_summary_prompt,
+            question, hits, plan.get("format_notes", ""),
+        )
         try:
-            text = _generate(prompt, selected_model, 0.3, 3000, timeout=90000, image_files=files,
+            text = _generate(prompt, selected_model, 0.3, _task_budget("summary"), timeout=90000, image_files=files,
                              thinking_level=thinking_level, min_tier=min_tier)
         except Exception as exc:
             raise PipelineStageError("generation", exc) from exc
@@ -865,12 +952,15 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
             return "No relevant course passages were retrieved. Please rephrase the request and try again.", []
 
         spec = plan["question_spec"]
-        prompt = build_question_prompt(question, hits, plan, history, has_attachments=has_attachments,
-                                       original_request=original_request or question)
+        prompt = _build_prompt_timed(
+            "questions", selected_model, build_question_prompt,
+            question, hits, plan, history, has_attachments=has_attachments,
+            original_request=original_request or question,
+        )
         try:
             # Always use the model selected in Settings. Do not silently switch to
             # a hardcoded question model that the student did not choose.
-            text = _generate(prompt, selected_model, 0.35, 3500, timeout=120000, image_files=files,
+            text = _generate(prompt, selected_model, 0.35, _task_budget("questions"), timeout=120000, image_files=files,
                              thinking_level=thinking_level, min_tier=min_tier)
 
             # A whole-unit sample may miss supporting sections. If the model
@@ -905,9 +995,12 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
                         flush=True,
                     )
                     hits = expanded_hits
-                    prompt = build_question_prompt(question, hits, plan, history, has_attachments=has_attachments,
-                                                     original_request=original_request or question)
-                    text = _generate(prompt, selected_model, 0.35, 3500, timeout=120000, image_files=files,
+                    prompt = _build_prompt_timed(
+                        "questions", selected_model, build_question_prompt,
+                        question, hits, plan, history, has_attachments=has_attachments,
+                        original_request=original_request or question,
+                    )
+                    text = _generate(prompt, selected_model, 0.35, _task_budget("questions"), timeout=120000, image_files=files,
                                      thinking_level=thinking_level, min_tier=min_tier)
 
             if _is_insufficient_material(text):
@@ -929,7 +1022,8 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
                     f"[question-validation] attempt {repair_attempt + 1} issues: {issues}",
                     flush=True,
                 )
-                repair_prompt = build_question_prompt(
+                repair_prompt = _build_prompt_timed(
+                    "questions", selected_model, build_question_prompt,
                     question,
                     hits,
                     plan,
@@ -938,7 +1032,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
                     has_attachments=has_attachments,
                     original_request=original_request or question,
                 )
-                repaired = _generate(repair_prompt, selected_model, 0.25, 3500, timeout=120000, image_files=files,
+                repaired = _generate(repair_prompt, selected_model, 0.25, _task_budget("questions"), timeout=120000, image_files=files,
                                      thinking_level=thinking_level, min_tier=min_tier)
                 if _is_insufficient_material(repaired):
                     text = repaired
@@ -1003,7 +1097,8 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
                 )
             return "I could not find relevant passages in the course notes. Please rephrase your question.", []
 
-        prompt = build_prompt(
+        prompt = _build_prompt_timed(
+            "answer", selected_model, build_prompt,
             question,
             hits,
             plan.get("style", "standard"),
@@ -1014,7 +1109,7 @@ def answer_routed(question, plan, custom_instruction="", source=None, history=No
             original_request=original_request or question,
         )
         try:
-            answer_tokens = 4000 if has_attachments else 1800
+            answer_tokens = _task_budget("answer", has_attachments=has_attachments)
             text = _generate(prompt, selected_model, 0.2, answer_tokens, timeout=120000 if has_attachments else 90000, image_files=files,
                              thinking_level=thinking_level, min_tier=min_tier)
         except Exception as exc:

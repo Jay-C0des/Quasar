@@ -2,11 +2,16 @@ import json
 import math
 import os
 import re
+import threading
+import time
+from collections import OrderedDict
 
 import numpy as np
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+
+import latency
 
 load_dotenv()
 
@@ -24,6 +29,100 @@ UNIT_SAMPLE_INITIAL = 36
 UNIT_SAMPLE_EXPANDED = 56
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 RRF_K = 60
+
+
+def _env_bounded_int(name, default, minimum, maximum):
+    try:
+        value = int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, min(value, maximum))
+
+
+# Bounded process-local embedding cache.  Keys include the configured embedding
+# model plus whitespace/case-normalised query text; entries hold only query
+# vectors (never passages or user-uploaded content).  Size is configurable and
+# capped so memory cannot grow without bound.
+EMBED_CACHE_SIZE = _env_bounded_int("EMBED_CACHE_SIZE", 256, 0, 4096)
+
+
+class EmbeddingCache:
+    """Thread-safe bounded LRU cache for query embeddings."""
+
+    def __init__(self, max_size=EMBED_CACHE_SIZE):
+        self._lock = threading.RLock()
+        self._entries = OrderedDict()
+        self._max_size = max(0, int(max_size))
+        self._model = None
+        self.stats = {"hits": 0, "misses": 0, "evictions": 0, "api_calls": 0}
+
+    def configure(self, model, max_size):
+        """Apply current configuration; clear entries when it changes."""
+        max_size = max(0, int(max_size))
+        with self._lock:
+            if model != self._model or max_size != self._max_size:
+                self._entries.clear()
+                self._model = model
+                self._max_size = max_size
+
+    def get(self, key):
+        with self._lock:
+            vector = self._entries.get(key)
+            if vector is None:
+                self.stats["misses"] += 1
+                return None
+            self._entries.move_to_end(key)
+            self.stats["hits"] += 1
+            return vector.copy()
+
+    def put(self, key, vector):
+        with self._lock:
+            if self._max_size <= 0:
+                return
+            if key in self._entries:
+                self._entries.move_to_end(key)
+            self._entries[key] = np.array(vector, dtype=np.float32, copy=True)
+            while len(self._entries) > self._max_size:
+                self._entries.popitem(last=False)
+                self.stats["evictions"] += 1
+
+    def clear(self, reset_stats=False):
+        with self._lock:
+            self._entries.clear()
+            if reset_stats:
+                self.stats = {"hits": 0, "misses": 0, "evictions": 0, "api_calls": 0}
+
+    def note_api_call(self):
+        with self._lock:
+            self.stats["api_calls"] += 1
+
+    def size(self):
+        with self._lock:
+            return len(self._entries)
+
+    def snapshot(self):
+        with self._lock:
+            return dict(self.stats)
+
+
+_EMBED_CACHE = EmbeddingCache(EMBED_CACHE_SIZE)
+
+
+def clear_embedding_cache(reset_stats=True):
+    """Clear the query embedding cache (useful for tests/config changes)."""
+    _EMBED_CACHE.clear(reset_stats=reset_stats)
+
+
+def embedding_cache_stats():
+    return _EMBED_CACHE.snapshot()
+
+
+def _normalize_embedding_text(text):
+    return re.sub(r"\s+", " ", str(text or "")).strip().casefold()
+
+
+def _embedding_cache_key(text, model=None):
+    return (model or EMBED_MODEL, _normalize_embedding_text(text))
 
 # Document-level relevance gate.  A question about one unit must not pull in
 # chunks from unrelated units that merely share a few generic words.  After
@@ -324,20 +423,91 @@ def split_topics(question):
 
 
 def embed_queries(texts):
-    result = client.models.embed_content(
-        model=EMBED_MODEL,
-        contents=[
-            types.Content(parts=[types.Part(text=_embed_task_prefix(text, "query"))])
-            for text in texts
-        ],
-        config=types.EmbedContentConfig(
-            http_options=types.HttpOptions(
-                timeout=20000,
-                retry_options=types.HttpRetryOptions(attempts=2),
-            ),
-        ),
+    raw_texts = [str(text) if text is not None else "" for text in texts]
+    model = EMBED_MODEL
+    _EMBED_CACHE.configure(model, EMBED_CACHE_SIZE)
+    cache_start = time.perf_counter()
+    keys = [_embedding_cache_key(text, model) for text in raw_texts]
+    resolved = {}
+    missing_keys = []
+    missing_texts = []
+    seen_keys = set()
+    local_hits = 0
+    local_misses = 0
+    duplicates = 0
+
+    for text, key in zip(raw_texts, keys):
+        if key in seen_keys:
+            duplicates += 1
+            continue
+        seen_keys.add(key)
+        cached = _EMBED_CACHE.get(key)
+        if cached is not None:
+            resolved[key] = cached
+            local_hits += 1
+        else:
+            local_misses += 1
+            missing_keys.append(key)
+            # Send the caller's original text on a miss; normalisation is used
+            # only for cache lookup so query meaning/embedding inputs are unchanged.
+            missing_texts.append(text)
+
+    latency.log_stage(
+        "embedding_cache",
+        latency.elapsed_ms(cache_start),
+        success=True,
+        model=model,
+        hits=local_hits,
+        misses=local_misses,
+        duplicates=duplicates,
+        size=_EMBED_CACHE.size(),
     )
-    return [np.array(e.values, dtype=np.float32) for e in result.embeddings]
+
+    if missing_keys:
+        api_start = time.perf_counter()
+        _EMBED_CACHE.note_api_call()
+        try:
+            result = client.models.embed_content(
+                model=model,
+                contents=[
+                    types.Content(parts=[types.Part(text=_embed_task_prefix(text, "query"))])
+                    for text in missing_texts
+                ],
+                config=types.EmbedContentConfig(
+                    http_options=types.HttpOptions(
+                        timeout=20000,
+                        retry_options=types.HttpRetryOptions(attempts=2),
+                    ),
+                ),
+            )
+            embeddings = [np.array(e.values, dtype=np.float32) for e in result.embeddings]
+            if len(embeddings) != len(missing_keys):
+                raise ValueError(
+                    f"embedding count mismatch: expected {len(missing_keys)}, got {len(embeddings)}"
+                )
+        except Exception as exc:
+            latency.log_stage(
+                "embedding_api",
+                latency.elapsed_ms(api_start),
+                success=False,
+                model=model,
+                queries=len(missing_keys),
+                error_type=type(exc).__name__,
+            )
+            raise
+        latency.log_stage(
+            "embedding_api",
+            latency.elapsed_ms(api_start),
+            success=True,
+            model=model,
+            queries=len(missing_keys),
+            cached=False,
+        )
+        for key, vector in zip(missing_keys, embeddings):
+            _EMBED_CACHE.put(key, vector)
+            resolved[key] = vector
+
+    return [resolved[key].copy() for key in keys]
 
 
 def _expand_query(question):
@@ -408,11 +578,14 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
     source_best_dense = {}
 
     if vecs is not None:
+        dense_failed = False
         try:
             embeddings = embed_queries(search_queries)
         except Exception as exc:
             print(f"[retrieval] dense search unavailable ({type(exc).__name__}), using keyword search", flush=True)
             embeddings = []
+            dense_failed = True
+        dense_start = time.perf_counter()
         for query, vector in zip(search_queries, embeddings):
             norm = np.linalg.norm(vector)
             if not norm:
@@ -429,14 +602,33 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
                 if sim > source_best_dense.get(src, -1.0):
                     source_best_dense[src] = sim
             rankings.append([(int(i), float(sims[i])) for i in top if sims[i] > -0.5])
+        latency.log_stage(
+            "dense_vector_search",
+            latency.elapsed_ms(dense_start),
+            success=not dense_failed,
+            model=EMBED_MODEL,
+            vectors=len(embeddings),
+            queries=len(search_queries),
+        )
 
+    lexical_start = time.perf_counter()
+    lexical_rankings = 0
     for query in search_queries:
         scores = _lexical_scores(_query_terms(query), restrict)
         if not scores.any():
             continue
         top = np.argsort(-scores)[:per_query]
         rankings.append([(int(i), float(scores[i])) for i in top if scores[i] > 0])
+        lexical_rankings += 1
+    latency.log_stage(
+        "lexical_retrieval",
+        latency.elapsed_ms(lexical_start),
+        success=True,
+        queries=len(search_queries),
+        rankings=lexical_rankings,
+    )
 
+    fusion_start = time.perf_counter()
     if not rankings:
         # Last resort: never return nothing when the index is non-empty.
         candidates = [i for i in range(len(meta)) if restrict is None or restrict[i]]
@@ -511,8 +703,17 @@ def retrieve(question, k=TOP_K, queries=None, source=None,
             "page": item.get("page", "?"),
             "score": round(score, 4),
         })
+    latency.log_stage(
+        "hybrid_fusion_filtering",
+        latency.elapsed_ms(fusion_start),
+        success=True,
+        model=EMBED_MODEL,
+        candidates=len(fused),
+        results=len(results),
+        source_filtered=bool(sources),
+    )
     print(
-        f"[retrieval] query={str(question)[:60]!r} results={len(results)} "
+        f"[retrieval] results={len(results)} "
         f"sources={sorted({r['source'] for r in results})} "
         f"pages={sorted({(r['source'], r['page']) for r in results})[:8]}",
         flush=True,

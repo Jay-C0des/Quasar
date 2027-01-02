@@ -34,6 +34,7 @@ from step4_retrieve import list_sources
 from step5_generate import answer_routed, interpret_uploads, looks_like_image_error, response_text_or_raise
 from visual_search import select_diagram
 from visual_index import get_diagram, resolve_diagram_image_path
+import latency
 
 app = Flask(__name__)
 
@@ -743,6 +744,8 @@ def before_request_handler():
     import time as _time
     g.request_id = _generate_request_id()
     g.request_start_time = _time.time()
+    g.request_perf_start = time.perf_counter()
+    latency.start_trace(g.request_id, request.path)
 
 
 @app.after_request
@@ -761,6 +764,16 @@ def add_request_diagnostics(response):
     start_time = getattr(g, "request_start_time", None)
     duration_ms = int((_time.time() - start_time) * 1000) if start_time else 0
 
+    perf_start = getattr(g, "request_perf_start", None)
+    if perf_start is not None:
+        latency.log_stage(
+            "total_duration",
+            latency.elapsed_ms(perf_start),
+            success=response.status_code < 500,
+            model=getattr(g, "selected_model", None),
+            status=response.status_code,
+        )
+
     log_parts = [
         f"[request] id={req_id}",
         f"method={request.method}",
@@ -775,6 +788,8 @@ def add_request_diagnostics(response):
     if not request.path.startswith('/static/'):
         print(" ".join(log_parts), flush=True)
 
+    if perf_start is not None:
+        latency.clear_trace()
     return response
 
 
@@ -882,6 +897,16 @@ def pdf_file():
     return send_file(path, mimetype="application/pdf")
 
 
+def _log_validation_failure(start, reason, model=None):
+    latency.log_stage(
+        "validation",
+        latency.elapsed_ms(start),
+        success=False,
+        model=model,
+        error=reason,
+    )
+
+
 @app.route("/ask", methods=["POST"])
 def ask_gemini():
     limited, retry_after = is_rate_limited(client_ip(), operation_type="text")
@@ -892,10 +917,12 @@ def ask_gemini():
             "retry_after": retry_after
         }), 429
 
+    validation_start = time.perf_counter()
     data = request.get_json(silent=True)
 
     # Validate request structure
     if not isinstance(data, dict):
+        _log_validation_failure(validation_start, "invalid_body")
         return jsonify({
             "error": "Invalid request: body must be a JSON object",
             "request_id": getattr(g, "request_id", None),
@@ -903,6 +930,7 @@ def ask_gemini():
 
     raw_prompt = data.get("prompt", "")
     if not isinstance(raw_prompt, str):
+        _log_validation_failure(validation_start, "invalid_prompt_type")
         return jsonify({
             "error": "Prompt must be a string",
             "request_id": getattr(g, "request_id", None),
@@ -912,10 +940,12 @@ def ask_gemini():
     # Validate prompt
     valid, error = _validate_prompt(prompt)
     if not valid:
+        _log_validation_failure(validation_start, "invalid_prompt")
         return jsonify({"error": error, "request_id": getattr(g, "request_id", None)}), 400
 
     raw_model = data.get("model", DEFAULT_MODEL)
     if not isinstance(raw_model, str):
+        _log_validation_failure(validation_start, "invalid_model")
         return jsonify({
             "error": "Invalid model selected",
             "request_id": getattr(g, "request_id", None),
@@ -923,6 +953,7 @@ def ask_gemini():
     model = raw_model.strip()
 
     if not is_valid_model(model):
+        _log_validation_failure(validation_start, "invalid_model")
         return jsonify({"error": "Invalid model selected", "request_id": getattr(g, "request_id", None)}), 400
 
     # Remember the selection so error handling can name the model the student
@@ -934,12 +965,22 @@ def ask_gemini():
     raw_files = data.get("files", [])
     valid_files, file_error = _validate_files(raw_files)
     if file_error:
+        _log_validation_failure(validation_start, "invalid_files", model=model)
         return jsonify(file_error), 400
     print(f"[ask] model={model} thinking={thinking_level} files={len(valid_files)}", flush=True)
 
     history = clean_history(data.get("history"))
+    latency.log_stage(
+        "validation",
+        latency.elapsed_ms(validation_start),
+        success=True,
+        model=model,
+        files=len(valid_files),
+        history_items=len(history),
+    )
 
     contents = []
+    prompt_start = time.perf_counter()
 
     for h in history:
         contents.append(types.Content(
@@ -958,6 +999,16 @@ def ask_gemini():
 
     contents.append(types.Content(role="user", parts=parts))
 
+    latency.log_stage(
+        "prompt_construction",
+        latency.elapsed_ms(prompt_start),
+        success=True,
+        model=model,
+        task="plain",
+        files=len(valid_files),
+        history_items=len(history),
+    )
+
     config_kwargs = {
         "system_instruction": DISPLAY_INSTRUCTIONS,
         "http_options": types.HttpOptions(
@@ -968,10 +1019,31 @@ def ask_gemini():
     if supports_thinking(model) and thinking_level:
         config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=thinking_level)
 
-    response = client.models.generate_content(
+    generation_start = time.perf_counter()
+    try:
+        response = client.models.generate_content(
+            model=model,
+            contents=contents,
+            config=types.GenerateContentConfig(**config_kwargs),
+        )
+    except Exception as exc:
+        latency.log_stage(
+            "generation",
+            latency.elapsed_ms(generation_start),
+            success=False,
+            model=model,
+            selected_model=model,
+            thinking_level=thinking_level,
+            error_type=type(exc).__name__,
+        )
+        raise
+    latency.log_stage(
+        "generation",
+        latency.elapsed_ms(generation_start),
+        success=True,
         model=model,
-        contents=contents,
-        config=types.GenerateContentConfig(**config_kwargs),
+        selected_model=model,
+        thinking_level=thinking_level,
     )
 
     text = response_text_or_raise(response, model)
@@ -998,9 +1070,11 @@ def ask_docs():
             "retry_after": retry_after
         }), 429
 
+    validation_start = time.perf_counter()
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
+        _log_validation_failure(validation_start, "invalid_body")
         return jsonify({
             "error": "Invalid request: body must be a JSON object",
             "request_id": getattr(g, "request_id", None),
@@ -1008,6 +1082,7 @@ def ask_docs():
 
     raw_prompt = data.get("prompt", "")
     if not isinstance(raw_prompt, str):
+        _log_validation_failure(validation_start, "invalid_prompt_type")
         return jsonify({
             "error": "Prompt must be a string",
             "request_id": getattr(g, "request_id", None),
@@ -1016,10 +1091,12 @@ def ask_docs():
 
     valid, error = _validate_prompt(prompt)
     if not valid:
+        _log_validation_failure(validation_start, "invalid_prompt")
         return jsonify({"error": error, "request_id": getattr(g, "request_id", None)}), 400
 
     style = data.get("style", "auto")
     if not isinstance(style, str):
+        _log_validation_failure(validation_start, "invalid_style")
         return jsonify({
             "error": "style must be a string",
             "request_id": getattr(g, "request_id", None),
@@ -1027,6 +1104,7 @@ def ask_docs():
 
     custom = data.get("custom", "")
     if not isinstance(custom, str):
+        _log_validation_failure(validation_start, "invalid_custom")
         return jsonify({
             "error": "custom must be a string",
             "request_id": getattr(g, "request_id", None),
@@ -1034,6 +1112,7 @@ def ask_docs():
 
     raw_model = data.get("model", DEFAULT_MODEL)
     if not isinstance(raw_model, str) or not is_valid_model(raw_model.strip()):
+        _log_validation_failure(validation_start, "invalid_model")
         return jsonify({
             "error_type": "invalid_model",
             "error": "Please select a valid AI model in Settings.",
@@ -1043,6 +1122,7 @@ def ask_docs():
 
     raw_source = data.get("source")
     if raw_source is not None and not isinstance(raw_source, str):
+        _log_validation_failure(validation_start, "invalid_source", model=model)
         return jsonify({
             "error": "source must be a string",
             "request_id": getattr(g, "request_id", None),
@@ -1065,9 +1145,18 @@ def ask_docs():
     # Validate files
     valid_files, file_error = _validate_files(files)
     if file_error:
+        _log_validation_failure(validation_start, "invalid_files", model=model)
         return jsonify(file_error), 400
 
     history = clean_history(data.get("history"))
+    latency.log_stage(
+        "validation",
+        latency.elapsed_ms(validation_start),
+        success=True,
+        model=model,
+        files=len(valid_files),
+        history_items=len(history),
+    )
 
     # Understand the uploaded files (e.g. a screenshot of a question bank) into a
     # clean, self-contained question before planning and retrieval. The answer
@@ -1099,7 +1188,7 @@ def ask_docs():
             effective_question = understanding.get("effective_question") or prompt
             original_request = understanding.get("original_request") or prompt
             upload_queries = understanding.get("retrieval_queries")
-            print(f"[uploads] understood question: {effective_question}", flush=True)
+            print(f"[uploads] understood question chars={len(effective_question)}", flush=True)
 
     plan = plan_request(original_request, style, history)
 
@@ -1107,7 +1196,12 @@ def ask_docs():
         merged = list(dict.fromkeys(upload_queries + (plan.get("retrieval_queries") or [])))[:3]
         plan["retrieval_queries"] = merged
 
-    print(f"[plan] {plan}", flush=True)
+    print(
+        f"[plan] intent={plan.get('intent')} style={plan.get('style')} "
+        f"routed={plan.get('routed')} topics={len(plan.get('topics') or [])} "
+        f"queries={len(plan.get('retrieval_queries') or [])}",
+        flush=True,
+    )
 
     missing_unit_sources = plan.get("missing_unit_sources") or []
     explicit_sources = plan.get("explicit_sources") or []
