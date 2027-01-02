@@ -9,6 +9,7 @@
         href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
         rel="stylesheet"
     >
+    <link href="../static/vendor/katex/katex.min.css" rel="stylesheet">
     <link rel="apple-touch-icon" sizes="180x180" href="../static/favicon/apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../static/favicon/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="../static/favicon/favicon-16x16.png">
@@ -16,6 +17,8 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script src="../static/vendor/katex/katex.min.js"></script>
+    <script src="../static/vendor/katex/auto-render.min.js"></script>
     <style>
         html { font-size: clamp(14px, 0.5vw + 12px, 18px); }
         html, body { height: 100%; }
@@ -250,6 +253,20 @@
         .md strong { color: #e2e8f0; }
         .md ul, .md ol { padding-left: 1.5rem; }
         .md { min-width: 0; }
+        .md .katex { font-size: 1.05em; }
+        .md .katex-display { margin: 0.75rem 0; overflow-x: auto; }
+        .math-fallback {
+            position: sticky;
+            top: 0;
+            z-index: 60;
+            margin: 0.5rem 1rem;
+            padding: 0.6rem 0.8rem;
+            border: 1px solid #ff8a8a;
+            border-radius: 0.5rem;
+            background: rgba(60, 20, 24, 0.94);
+            color: #ffd7d7;
+            font-size: 0.82rem;
+        }
 
         /* Progressive reveal + code blocks */
         .md pre {
@@ -1237,191 +1254,525 @@ function styleSourceLines(html) {
     );
 }
 
-/* ---------- Mathematical notation ---------- */
-function cleanMath(text) {
-    const greek = {
-        alpha: "α", beta: "β", gamma: "γ", Gamma: "Γ",
-        delta: "δ", Delta: "Δ", epsilon: "ε", varepsilon: "ϵ",
-        zeta: "ζ", eta: "η", theta: "θ", Theta: "Θ",
-        iota: "ι", kappa: "κ", lambda: "λ", Lambda: "Λ",
-        mu: "μ", nu: "ν", xi: "ξ", Xi: "Ξ",
-        pi: "π", Pi: "Π", rho: "ρ", sigma: "σ",
-        Sigma: "Σ", tau: "τ", upsilon: "υ",
-        phi: "φ", Phi: "Φ", varphi: "ϕ", chi: "χ",
-        psi: "ψ", Psi: "Ψ", omega: "ω", Omega: "Ω"
-    };
+/* ---------- LaTeX / KaTeX rendering ---------- */
+const KATEX_AUTO_RENDER_OPTIONS = {
+  delimiters: [
+    { left: "$$", right: "$$", display: true },
+    { left: "\\[", right: "\\]", display: true },
+    { left: "\\(", right: "\\)", display: false },
+    { left: "$", right: "$", display: false }
+  ],
+  ignoredTags: ["script", "style", "textarea", "pre", "code"],
+  ignoredClasses: ["katex-ignore"],
+  throwOnError: false,
+  errorColor: "#ff8a8a",
+  minDetectorThreshold: 0.1,
+  maxRenderTime: 800
+};
 
-    const symbols = {
-        times: "×", cdot: "·", pm: "±", mp: "∓",
-        le: "≤", leq: "≤", ge: "≥", geq: "≥",
-        ne: "≠", neq: "≠", approx: "≈", propto: "∝",
-        infty: "∞", to: "→", rightarrow: "→",
-        leftarrow: "←", leftrightarrow: "↔",
-        partial: "∂", nabla: "∇", sum: "∑",
-        int: "∫", degree: "°", circ: "°",
-        therefore: "∴", micro: "µ", ang: "Å",
-        cdots: "⋯", ldots: "…", perp: "⊥",
-        parallel: "∥"
-    };
+const MATH_COMMANDS = new Set([
+  "frac", "sqrt", "ln", "log", "sin", "cos", "tan", "cot", "sec", "csc",
+  "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "sum", "int", "prod",
+  "lim", "max", "min", "sup", "inf", "gcd", "lcm", "exp", "det", "arg",
+  "left", "right", "bigl", "bigr", "Bigl", "Bigr", "tfrac", "dfrac", "binom",
+  "choose", "times", "div", "cdot", "pm", "mp", "le", "leq", "ge", "geq",
+  "ne", "neq", "approx", "simeq", "propto", "infty", "partial", "nabla",
+  "therefore", "because", "forall", "exists", "equiv", "sim", "ll", "lll",
+  "gg", "ggg", "text", "mathrm", "mathit", "mathbf", "mathbb", "mathcal",
+  "mathfrak", "textrm", "mbox", "operatorname", "begin", "end", "displaystyle",
+  "limits", "nolimits", "quad", "qquad", "hspace", "vspace",
+  "alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "eta",
+  "theta", "iota", "kappa", "lambda", "mu", "nu", "xi", "pi", "rho", "sigma",
+  "tau", "upsilon", "phi", "varphi", "chi", "psi", "omega", "Gamma", "Delta",
+  "Theta", "Lambda", "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega"
+]);
 
-    const superscripts = {
-        "0":"⁰", "1":"¹", "2":"²", "3":"³",
-        "4":"⁴", "5":"⁵", "6":"⁶", "7":"⁷",
-        "8":"⁸", "9":"⁹", "+":"⁺", "-":"⁻",
-        "−":"⁻", "=":"⁼", "(":"⁽", ")":"⁾",
-        "n":"ⁿ", "i":"ⁱ"
-    };
+function matchBrace(text, start) {
+  let depth = 0;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\\") { i++; continue; }
+    if (ch === "{") depth++;
+    else if (ch === "}") { depth--; if (depth === 0) return i; }
+  }
+  return -1;
+}
 
-    const subscripts = {
-        "0":"₀", "1":"₁", "2":"₂", "3":"₃",
-        "4":"₄", "5":"₅", "6":"₆", "7":"₇",
-        "8":"₈", "9":"₉", "+":"₊", "-":"₋",
-        "−":"₋", "=":"₌", "(":"₍", ")":"₎",
-        "a":"ₐ", "e":"ₑ", "h":"ₕ", "i":"ᵢ",
-        "j":"ⱼ", "k":"ₖ", "l":"ₗ", "m":"ₘ",
-        "n":"ₙ", "o":"ₒ", "p":"ₚ", "r":"ᵣ",
-        "s":"ₛ", "t":"ₜ", "u":"ᵤ", "v":"ᵥ",
-        "x":"ₓ"
-    };
+function matchPair(text, start, open, close) {
+  let depth = 0;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\\") { i++; continue; }
+    if (ch === open) depth++;
+    else if (ch === close) { depth--; if (depth === 0) return i; }
+  }
+  return -1;
+}
 
-    const escapeScriptText = (value) =>
-        String(value).replace(/[&<>"']/g, ch => ({
-            "&": "&amp;",
-            "<": "&lt;",
-            ">": "&gt;",
-            '"': "&quot;",
-            "'": "&#39;"
-        }[ch]));
+function consumeMathArguments(text, start) {
+  let i = start;
+  while (i < text.length) {
+    if (text[i] === "{") {
+      const end = matchBrace(text, i);
+      if (end === -1) return -1;
+      i = end + 1;
+    } else if (text[i] === "[") {
+      const end = matchPair(text, i, "[", "]");
+      if (end === -1) return -1;
+      i = end + 1;
+    } else if (text[i] === "^" || text[i] === "_") {
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j])) j++;
+      if (j >= text.length) return -1;
+      if (text[j] === "{") {
+        const end = matchBrace(text, j);
+        if (end === -1) return -1;
+        i = end + 1;
+      } else if (text[j] === "\\") {
+        const cmd = readMathCommand(text, j);
+        if (!cmd) return -1;
+        i = cmd.end;
+      } else if (/[0-9A-Za-z]/.test(text[j])) {
+        i = j + 1;
+      } else {
+        return i;
+      }
+    } else {
+      break;
+    }
+  }
+  return i;
+}
 
-    // Use Unicode when a proper subscript/superscript glyph exists.
-    // Otherwise use semantic HTML so letters such as uppercase Z render correctly.
-    const scriptText = (value, glyphs, tag) => {
-        const chars = Array.from(value);
+function readMathCommand(text, start) {
+  if (text[start] !== "\\") return null;
+  let i = start + 1;
+  if (i >= text.length || !/[A-Za-z]/.test(text[i])) return null;
+  let end = i;
+  while (end < text.length && /[A-Za-z]/.test(text[end])) end++;
+  const name = text.slice(i, end);
+  if (!MATH_COMMANDS.has(name)) return null;
+  end = consumeMathArguments(text, end);
+  if (end === -1) return null;
+  return { name, end };
+}
 
-        if (
-            chars.length &&
-            chars.every(ch => Object.prototype.hasOwnProperty.call(glyphs, ch))
-        ) {
-            return chars.map(ch => glyphs[ch]).join("");
+function peekNonSpace(text, index) {
+  let i = index;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return text[i] || "";
+}
+
+function isMathFunctionWord(word) {
+  return /^(?:ln|log|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|lim|max|min|sup|inf|gcd|lcm|exp|det|arg)$/i.test(word);
+}
+
+function isProseWord(word, next) {
+  if (isMathFunctionWord(word)) return false;
+  if (word.length === 1) return false;
+  if (next === "^" || next === "_" || next === "=" || next === "+" ||
+      next === "-" || next === "*" || next === "/" || next === "(" ||
+      next === "," || next === ";") return false;
+  if (/^(?:the|a|an|is|are|was|were|be|been|being|to|of|in|on|for|with|and|or|but|that|this|it|as|by|from|at|using|given|find|calculate|show|prove|explain|derive|value|result|expression|equation|formula|where|when|then|thus|hence|so|we|you|they|i)$/i.test(word)) return true;
+  if (word.length > 2 && !/[0-9]/.test(word)) return true;
+  return false;
+}
+
+function isMathSymbol(ch) {
+  return "×÷·±∓≤≥≠≈∞∂∇∑∫→←↔∀∃∝⊗⊥∥⋯…°µÅ".includes(ch);
+}
+
+function readMathRun(text, start) {
+  let i = start;
+  let saw = false;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "\u0000") break;
+    if (ch === "\\") {
+      const cmd = readMathCommand(text, i);
+      if (!cmd) break;
+      i = cmd.end;
+      saw = true;
+      continue;
+    }
+    if (ch === "{") {
+      const end = matchBrace(text, i);
+      if (end === -1) break;
+      i = end + 1;
+      saw = true;
+      continue;
+    }
+    if (ch === "^" || ch === "_") {
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j])) j++;
+      if (j >= text.length) break;
+      if (text[j] === "{") {
+        const end = matchBrace(text, j);
+        if (end === -1) break;
+        i = end + 1;
+      } else if (text[j] === "\\") {
+        const cmd = readMathCommand(text, j);
+        if (!cmd) break;
+        i = cmd.end;
+      } else if (/[0-9A-Za-z()[\].]/.test(text[j])) {
+        let k = j;
+        if (/[A-Za-z]/.test(text[k])) {
+          while (k < text.length && /[A-Za-z]/.test(text[k])) k++;
+        } else if (/[0-9]/.test(text[k])) {
+          while (k < text.length && /[0-9]/.test(text[k])) k++;
+        } else {
+          k++;
         }
+        i = k;
+      } else {
+        break;
+      }
+      saw = true;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      let j = i;
+      while (j < text.length && /[0-9]/.test(text[j])) j++;
+      if (text[j] === ".") {
+        j++;
+        while (j < text.length && /[0-9]/.test(text[j])) j++;
+      }
+      i = j;
+      saw = true;
+      continue;
+    }
+    if (/[A-Za-z]/.test(ch)) {
+      let j = i;
+      while (j < text.length && /[A-Za-z]/.test(text[j])) j++;
+      const word = text.slice(i, j);
+      const next = peekNonSpace(text, j);
+      if (isProseWord(word, next)) break;
+      i = j;
+      saw = true;
+      continue;
+    }
+    if ("+-=<>|,/:;!".includes(ch)) {
+      i++;
+      saw = true;
+      continue;
+    }
+    if (ch === "(" || ch === "[") {
+      const close = ch === "(" ? ")" : "]";
+      const end = matchPair(text, i, ch, close);
+      if (end !== -1) {
+        i = end + 1;
+        saw = true;
+        continue;
+      }
+    }
+    if (ch === ")" || ch === "]" || ch === "|") {
+      i++;
+      saw = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      let j = i;
+      while (j < text.length && /\s/.test(text[j])) j++;
+      if (j >= text.length) break;
+      if (text[j] === "\\" || /[0-9(]/.test(text[j]) || text[j] === "[" || text[j] === "|") {
+        i = j;
+        continue;
+      }
+      if ("+-=<>|,:;!".includes(text[j])) {
+        i = j;
+        continue;
+      }
+      if (/[A-Za-z]/.test(text[j])) {
+        let k = j;
+        while (k < text.length && /[A-Za-z]/.test(text[k])) k++;
+        const word = text.slice(j, k);
+        const next = peekNonSpace(text, k);
+        if (isProseWord(word, next)) break;
+        if (word.length === 1 || next === "^" || next === "_" || next === "=" ||
+            next === "+" || next === "-" || next === "*" || next === "/") {
+          i = j;
+          continue;
+        }
+        break;
+      }
+      break;
+    }
+    if (isMathSymbol(ch)) {
+      i++;
+      saw = true;
+      continue;
+    }
+    break;
+  }
+  return saw ? { start, end: i } : null;
+}
 
-        return `<${tag}>${escapeScriptText(value)}</${tag}>`;
-    };
+function readVariableEnd(text, start) {
+  let i = start + 1;
+  if (i >= text.length) return i;
+  if (text[i] === "_" || text[i] === "^") {
+    let j = i + 1;
+    while (j < text.length && /\s/.test(text[j])) j++;
+    if (j >= text.length) return -1;
+    if (text[j] === "{") {
+      const end = matchBrace(text, j);
+      return end === -1 ? -1 : end + 1;
+    }
+    if (text[j] === "\\") {
+      const cmd = readMathCommand(text, j);
+      return cmd ? cmd.end : -1;
+    }
+    if (/[A-Za-z]/.test(text[j])) {
+      let k = j;
+      while (k < text.length && /[A-Za-z]/.test(text[k])) k++;
+      return k;
+    }
+    if (/[0-9]/.test(text[j])) {
+      let k = j;
+      while (k < text.length && /[0-9]/.test(text[k])) k++;
+      return k;
+    }
+    return -1;
+  }
+  if (/[A-Za-z0-9]/.test(text[i])) return i;
+  if (i < text.length && (/[ \t\r\n,;:)!\]}]/.test(text[i]) || text[i] === "-" || text[i] === "." || text[i] === "+" || text[i] === "*")) return start + 1;
+  return -1;
+}
 
-    const replaceLatexSymbols = (value) =>
-        value.replace(/\\([A-Za-z]+)\b/g,
-            (match, name) => greek[name] || symbols[name] || match
-        );
+function isSimpleEquationStart(text, index) {
+  if (index > 0 && /[A-Za-z0-9_\\]/.test(text[index - 1])) return false;
+  let i = index;
+  if (text[i] === "\\") {
+    const cmd = readMathCommand(text, i);
+    if (!cmd) return false;
+    i = cmd.end;
+  } else {
+    if (!/[A-Za-z]/.test(text[i])) return false;
+    if (i + 1 < text.length && /[A-Za-z0-9]/.test(text[i + 1])) return false;
+    const end = readVariableEnd(text, i);
+    if (end === -1) return false;
+    i = end;
+  }
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return text[i] === "=";
+}
 
-    const normalizeFragment = (value) => {
-        let result = String(value).replace(
-            /\\text\{([^{}]*)\}/g,
-            "$1"
-        );
+function hasUnclosedMathDelimiter(line) {
+  let dollars = 0;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === "\\") { i++; continue; }
+    if (line[i] === "$") {
+      if (line[i + 1] === "$") { dollars += 2; i++; }
+      else dollars++;
+    }
+  }
+  if (dollars % 2 !== 0) return true;
+  const round = (line.match(/\\\(/g) || []).length;
+  const closeRound = (line.match(/\\\)/g) || []).length;
+  if (round !== closeRound) return true;
+  const bracket = (line.match(/\\\[/g) || []).length;
+  const closeBracket = (line.match(/\\\]/g) || []).length;
+  if (bracket !== closeBracket) return true;
+  return false;
+}
 
-        result = replaceLatexSymbols(result);
+function isScriptStart(text, index) {
+  if (index > 0 && /[A-Za-z0-9_\\]/.test(text[index - 1])) return false;
+  if (!/[A-Za-z]/.test(text[index])) return false;
+  let j = index;
+  while (j < text.length && /[A-Za-z0-9]/.test(text[j])) j++;
+  while (j < text.length && /\s/.test(text[j])) j++;
+  return text[j] === "^" || text[j] === "_";
+}
 
-        // Braced scripts: V_{Z}, V_{CE}, x_{1}, x^{n+1}
-        result = result.replace(
-            /([A-Za-z0-9Α-Ωα-ω])_\{([^{}]+)\}/g,
-            (_, base, sub) => base + scriptText(sub, subscripts, "sub")
-        );
+function isLegacyMathStart(text, index) {
+  if (index > 0 && /[A-Za-z0-9_\\]/.test(text[index - 1])) return false;
+  if (/^10\s*\^/.test(text.slice(index))) return true;
+  if (!/[A-Za-z]/.test(text[index])) return false;
+  let j = index + 1;
+  if (text[j] !== "_" && text[j] !== "^") return false;
+  let k = j + 1;
+  if (text[k] === "{") {
+    const end = matchBrace(text, k);
+    if (end === -1) return false;
+    return /^[A-Za-z0-9]+$/.test(text.slice(k + 1, end));
+  }
+  return /^[0-9A-Za-z]/.test(text[k] || "");
+}
 
-        result = result.replace(
-            /([A-Za-z0-9Α-Ωα-ω])\^\{([^{}]+)\}/g,
-            (_, base, sup) => base + scriptText(sup, superscripts, "sup")
-        );
+function findMathSpans(text, allowEquations = true, allowScriptStarts = false) {
+  const spans = [];
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === "\u0000") { i++; continue; }
+    let start = null;
+    let isScript = false;
+    let isLegacy = false;
+    if (text[i] === "\\") {
+      const cmd = readMathCommand(text, i);
+      if (cmd) start = i;
+    } else if (allowEquations && (isSimpleEquationStart(text, i) || isLegacyMathStart(text, i))) {
+      start = i;
+      isLegacy = true;
+    } else if (allowScriptStarts && isScriptStart(text, i)) {
+      start = i;
+      isScript = true;
+    }
+    if (start !== null) {
+      const run = readMathRun(text, start);
+      if (run && run.end > start) {
+        const content = text.slice(start, run.end);
+        const isEquation = content.includes("=");
+        if (text[start] === "\\" || isEquation || isScript || isLegacy) {
+          spans.push(run);
+          i = run.end;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  spans.sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const span of spans) {
+    const last = merged[merged.length - 1];
+    if (last && span.start <= last.end) {
+      last.end = Math.max(last.end, span.end);
+    } else {
+      merged.push({ ...span });
+    }
+  }
+  return merged;
+}
 
-        // Unbraced scripts: V_Z, I_D, x_1, r^2, E^T
-        result = result.replace(
-            /([A-ZΑ-Ω])_([A-Za-zΑ-Ωα-ω0-9]+)/g,
-            (_, base, sub) => base + scriptText(sub, subscripts, "sub")
-        );
+function normalizeMathContent(content) {
+  return content
+    .replace(/([A-Za-z])_(?![{(])([A-Za-z]{2,})/g, "$1_{$2}")
+    .replace(/([A-Za-z])\^(?![{(])([A-Za-z]{2,})/g, "$1^{$2}");
+}
 
-        result = result.replace(
-            /([a-zα-ω])_([0-9]+)/g,
-            (_, base, sub) => base + scriptText(sub, subscripts, "sub")
-        );
+function replaceMathSpans(text, spans, display) {
+  let out = text;
+  for (let k = spans.length - 1; k >= 0; k--) {
+    const span = spans[k];
+    const content = normalizeMathContent(text.slice(span.start, span.end));
+    const replacement = (display ? "$$" : "$") + content + (display ? "$$" : "$");
+    out = out.slice(0, span.start) + replacement + out.slice(span.end);
+  }
+  return out;
+}
 
-        result = result.replace(
-            /([A-Za-zΑ-Ωα-ω0-9])\^([+-]?[A-Za-z0-9]+)/g,
-            (_, base, sup) => base + scriptText(sup, superscripts, "sup")
-        );
+function processMathCell(cell) {
+  const spans = findMathSpans(cell, true, true);
+  if (!spans.length) return cell;
+  return replaceMathSpans(cell, spans, false);
+}
 
-        return result.replace(/\\([,;!])/g, "");
-    };
+function processMathLine(line) {
+  if (/^\s*\|/.test(line)) {
+    return line.split("|").map(processMathCell).join("|");
+  }
 
-    let result = String(text);
+  if (hasUnclosedMathDelimiter(line)) return line;
 
-    // Normalize display and inline math first.
-    result = result.replace(
-        /\$\$([\s\S]+?)\$\$/g,
-        (_, inner) => normalizeFragment(inner)
-    );
+  const formulaMatch = line.match(/^(\s*(?:\*\*|__)?(?:Formula|Equation|Expression)(?:\*\*|__)?\s*:\s*)([\s\S]*)$/i);
+  if (formulaMatch) {
+    const label = formulaMatch[1];
+    const rest = formulaMatch[2];
+    const spans = findMathSpans(rest, true);
+    if (spans.length) return label + replaceMathSpans(rest, spans, true);
+    return line;
+  }
 
-    result = result.replace(
-        /\$([^$\n]+?)\$/g,
-        (_, inner) => normalizeFragment(inner)
-    );
+  const trimmed = line.trim();
+  if (trimmed) {
+    const spans = findMathSpans(trimmed, true);
+    let covers = spans.length > 0;
+    if (covers) {
+      let cursor = 0;
+      for (const span of spans) {
+        if (span.start > cursor && /\S/.test(trimmed.slice(cursor, span.start))) {
+          covers = false;
+          break;
+        }
+        cursor = Math.max(cursor, span.end);
+      }
+      if (cursor !== trimmed.length) covers = false;
+    }
+    if (covers && !/^[#>\-+*|`]/.test(trimmed)) {
+      return replaceMathSpans(trimmed, spans, true);
+    }
+  }
 
-    // Common scientific notation without math delimiters.
-    result = result.replace(
-        /\b10\^\{([+-]?\d+)\}/g,
-        (_, exp) => "10" + scriptText(exp, superscripts, "sup")
-    );
+  const inlineSpans = findMathSpans(line, true, false);
+  if (!inlineSpans.length) return line;
+  return replaceMathSpans(line, inlineSpans, false);
+}
 
-    result = result.replace(
-        /\b10\^([+-]?\d+)\b/g,
-        (_, exp) => "10" + scriptText(exp, superscripts, "sup")
-    );
+function protectMathInputs(text) {
+  const placeholders = [];
+  const protect = (value) => {
+    const token = `\u0000Q${placeholders.length}\u0000`;
+    placeholders.push(value);
+    return token;
+  };
 
-    // Braced variable scripts outside delimiters.
-    result = result.replace(
-        /\b([A-Za-zΑ-Ωα-ω])_\{([^{}]+)\}/g,
-        (_, base, sub) => base + scriptText(sub, subscripts, "sub")
-    );
+  let result = String(text);
 
-    result = result.replace(
-        /\b([A-Za-zΑ-Ωα-ω])\^\{([^{}]+)\}/g,
-        (_, base, sup) => base + scriptText(sup, superscripts, "sup")
-    );
+  result = result.replace(
+    /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[ \t]*$/gm,
+    (block) => protect(block)
+  );
 
-    // Unbraced uppercase electrical notation (V_Z, I_D, V_CE).
-    // Requiring an uppercase base avoids changing ordinary filenames.
-    result = result.replace(
-        /\b([A-ZΑ-Ω])_([A-ZΑ-Ω][A-Za-zΑ-Ωα-ω0-9]*)\b/g,
-        (_, base, sub) => base + scriptText(sub, subscripts, "sub")
-    );
+  result = result.replace(/(`+)([\s\S]*?)\1/g, (match) => protect(match));
 
-    // Unbraced uppercase variable with numeric subscript.
-    result = result.replace(
-        /([A-ZΑ-Ω])_([0-9]+)(?=[A-ZΑ-Ω]|[^A-Za-z0-9]|$)/g,
-        (_, base, sub) => base + scriptText(sub, subscripts, "sub")
-    );
+  result = result.replace(/(?:https?:\/\/|www\.)[^\s<>"']+/gi, (url) => protect(url));
 
-    // Unbraced lowercase variable with numeric subscript.
-    result = result.replace(
-        /\b([a-zα-ω])_([0-9]+)\b/g,
-        (_, base, sub) => base + scriptText(sub, subscripts, "sub")
-    );
+  result = result.replace(/\b[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]*/g, (p) => protect(p));
+  result = result.replace(/\\\\[^\\\s]+\\[^\s]*/g, (p) => protect(p));
 
-    // Unbraced exponents.
-    result = result.replace(
-        /\b([A-Za-zΑ-Ωα-ω])\^([+-]?[A-Za-z0-9]+)\b/g,
-        (_, base, sup) => base + scriptText(sup, superscripts, "sup")
-    );
+  result = result.replace(
+    /\$\$([\s\S]*?)\$\$|\\\([\s\S]*?\\\)|\\\[([\s\S]*?)\\\]|\$(?!\$)(?:\\.|[^\\$\n])*\$/g,
+    (match) => protect(match)
+  );
 
-    // PDF extraction sometimes flattens 10⁻² into 10-2.
-    // Only repair this pattern when followed by a scientific unit or range word.
-    result = result.replace(
-        /\b10-(\d+)(?=\s*(?:to\b|s\b|m\b|cm\b|mm\b|µm\b|μm\b|nm\b|eV\b|Hz\b))/gi,
-        (_, exp) => "10" + scriptText("-" + exp, superscripts, "sup")
-    );
+  return {
+    text: result,
+    restore: (value = result) => value.replace(/\u0000Q(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)])
+  };
+}
 
-    // Convert Greek and symbol commands outside math delimiters too.
-    result = replaceLatexSymbols(result);
+function prepareMath(text) {
+  const protectedInput = protectMathInputs(text);
+  const lines = protectedInput.text.split("\n");
+  const processed = lines.map(processMathLine).join("\n");
+  return protectedInput.restore(processed);
+}
 
-    return result;
+let mathFallbackShown = false;
+
+function showMathFallback() {
+  if (mathFallbackShown) return;
+  mathFallbackShown = true;
+  console.warn("KaTeX failed to load; mathematical expressions are shown as plain text.");
+  const host = document.querySelector(".main") || document.body;
+  const banner = document.createElement("div");
+  banner.className = "math-fallback";
+  banner.textContent = "Math rendering unavailable: KaTeX failed to load. LaTeX text is displayed as-is.";
+  host.prepend(banner);
+}
+
+function renderMathContainer(container) {
+  if (!container) return;
+  if (!window.katex || !window.renderMathInElement) {
+    showMathFallback();
+    return;
+  }
+  try {
+    window.renderMathInElement(container, KATEX_AUTO_RENDER_OPTIONS);
+  } catch (error) {
+    console.warn("KaTeX rendering failed; keeping the sanitized text.", error);
+  }
 }
 
 function escapeHtml(s) {
@@ -1437,16 +1788,23 @@ function escapeHtml(s) {
 }
 
 function renderMarkdown(text) {
-    let html = marked.parse(cleanMath(text));
+  const prepared = prepareMath(text);
+  let html = marked.parse(prepared);
 
-    html = styleAnswerLabels(html);
-    html = styleCitations(html);
-    html = styleSourceLines(html);
+  html = styleAnswerLabels(html);
+  html = styleCitations(html);
+  html = styleSourceLines(html);
 
-    // Model output is sanitized before it goes into the page.
-    return window.DOMPurify
-        ? DOMPurify.sanitize(html)
-        : escapeHtml(text);
+  // Model output is sanitized before it goes into the page.
+  const sanitized = window.DOMPurify
+    ? DOMPurify.sanitize(html)
+    : escapeHtml(text);
+
+  // KaTeX runs after sanitisation so its generated MathML/HTML is not stripped.
+  const holder = document.createElement("div");
+  holder.innerHTML = sanitized;
+  renderMathContainer(holder);
+  return holder.innerHTML;
 }
 
 /* ---------- Table wrapper ---------- */
