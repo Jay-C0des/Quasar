@@ -47,6 +47,10 @@ ATTEMPT_TIMEOUT = max(1, min(_env_int("AI_GATEWAY_ATTEMPT_TIMEOUT", 20), 300))
 ATTEMPT_TIMEOUT_MS = ATTEMPT_TIMEOUT * 1000
 TOTAL_TIMEOUT_MS = max(0, _env_int("AI_GATEWAY_TOTAL_TIMEOUT_MS", 45000))
 
+# Maximum slot number for Gemini API key environment variables.
+# Prevents infinite initialisation while supporting sparse numbering up to GEMINI_API_KEY_20.
+_MAX_GEMINI_KEY_SLOTS = 20
+
 
 # --- Multi-Gemini API key configuration ---
 # Support GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3 (and optionally more).
@@ -73,12 +77,11 @@ def _load_gemini_keys():
     _KEY_HEALTH = {}
     _KEY_PROBE_IN_FLIGHT = {}
     slot = 1
-    while True:
+    while slot <= _MAX_GEMINI_KEY_SLOTS:
         name = f"GEMINI_API_KEY_{slot}"
         key = os.getenv(name, "").strip()
         if not key:
-            # Skip empty; stop if no more keys expected (but continue loop to allow
-            # sparse numbering, e.g. key 1 and key 3 set but not key 2).
+            # Skip empty; continue to allow sparse numbering (e.g. key 1 and key 3 set but not key 2).
             slot += 1
             continue
         if key in _GEMINI_KEYS:
@@ -357,74 +360,6 @@ def _call_with_key(key: str, model: str, contents: Any, config: Any) -> str:
     return text
 
 
-def _generate_original(
-    call_fn: Callable[[str], Any],
-    min_tier: int = 2,
-    max_attempts: int = None,
-    total_timeout_ms: int = None,
-) -> Any:
-    """Original gateway generate logic (unchanged behaviour when no keys configured)."""
-    if max_attempts is None:
-        max_attempts = MAX_ATTEMPTS
-    max_attempts = max(1, min(int(max_attempts), 10))
-
-    last_exc = None
-    attempts = 0
-    selected_model = None
-    started = time.perf_counter()
-
-    # If no Gemini keys are configured, we cannot make provider calls.
-    # Return an error early rather than looping endlessly.
-    if not _GEMINI_KEYS:
-        raise RuntimeError("No Gemini API keys configured.")
-
-    for model in (_GEMINI_KEYS[:max_attempts] if isinstance(_GEMINI_KEYS[0], str) else []):
-        # This is a simplified original path; in production the real gateway
-        # iterates over model fallback chains.  We keep a minimal stub here.
-        pass
-
-    # Delegate to the real gateway generate when keys exist
-    from ai_gateway import generate as gw_generate
-    return gw_generate(call_fn, ["gemini-4-hydrogen"], min_tier=min_tier)
-
-
-    text = (message or "").lower()
-    history = history or []
-    advanced = ["derive", "derivation", "prove", "calculate", "compute", "multi-step",
-                "schrodinger", "schrödinger", "numerical", "proof"]
-    balanced = ["explain", "compare", "why", "how", "concept", "effect", "difference", "describe"]
-    if any(k in text for k in advanced):
-        tier = 3
-    elif any(k in text for k in balanced):
-        tier = 2
-    elif len(text.split()) > 40:
-        tier = 2
-    else:
-        tier = 1
-    import re
-    if "calculate" in text and re.search(r"\d", text):
-        tier = max(tier, 3)
-    if "in detail" in text or "detailed" in text:
-        tier = max(tier, 2)
-    if "derive" in text or "prove" in text:
-        tier = 3
-    if "now derive" in text or "now prove" in text:
-        tier = 3
-    if history:
-        last_user = ""
-        for h in reversed(history):
-            if h.get("role") == "user":
-                last_user = (h.get("text") or "").lower()
-                break
-        if any(k in last_user for k in advanced):
-            tier = max(tier, 2)
-    # shortening should not escalate
-    if "shorter" in text or "brief" in text or "concise" in text:
-        tier = min(tier, 2)
-    return max(1, min(3, tier))
-
-
-def _reserve_recovery_probe(model):
     """Atomically reserve an in-flight recovery probe for ``model``.
 
     Returns True when this caller owns the probe. The reservation is kept for
