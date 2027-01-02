@@ -283,6 +283,8 @@ def _validate_pdf_file(file_storage, max_pages=150):
 
 def _validate_base64(data_str):
     """Strict base64 validation."""
+    if not isinstance(data_str, str):
+        return False, None
     try:
         # Add padding if needed
         padding = 4 - len(data_str) % 4
@@ -296,15 +298,15 @@ def _validate_base64(data_str):
 
 def _validate_prompt(prompt):
     """Validate the prompt field."""
-    if not prompt:
-        return False, "Prompt cannot be empty"
-    
     if not isinstance(prompt, str):
         return False, "Prompt must be a string"
-    
+
+    if not prompt:
+        return False, "Prompt cannot be empty"
+
     if len(prompt) > 10000:
         return False, f"Prompt too long: {len(prompt)} characters (max 10000)"
-    
+
     return True, None
 
 
@@ -315,9 +317,6 @@ def _validate_files(files):
     ``valid_files`` is a list of dicts with 'fileData' and 'fileMime' keys.
     On failure ``valid_files`` is empty and ``error_response`` is a payload dict.
     """
-    if not files:
-        return [], None
-
     def _fail(message):
         return [], {
             "error": message,
@@ -327,6 +326,9 @@ def _validate_files(files):
     # The files field must be a JSON array when provided.
     if not isinstance(files, list):
         return _fail("Invalid 'files' field - must be a JSON array")
+
+    if not files:
+        return [], None
 
     # Check number of files
     if len(files) > 5:
@@ -346,9 +348,13 @@ def _validate_files(files):
         # Check required fields
         if not file_data:
             return _fail(f"File {i} missing 'fileData' field")
+        if not isinstance(file_data, str):
+            return _fail(f"File {i} has invalid 'fileData' field - must be a string")
 
         if not file_mime:
             return _fail(f"File {i} missing 'fileMime' field")
+        if not isinstance(file_mime, str):
+            return _fail(f"File {i} has invalid 'fileMime' field - must be a string")
 
         # Strict base64 decoding
         valid, decoded = _validate_base64(file_data)
@@ -700,7 +706,8 @@ def handle_error(e):
         return jsonify({
             "error_type": "http_error",
             "retryable": e.code in (429, 500, 502, 503, 504),
-            "error": "Quasar could not complete this request. Please retry or try another answer mode."
+            "error": "Quasar could not complete this request. Please retry or try another answer mode.",
+            "request_id": getattr(g, "request_id", None),
         }), e.code
 
     traceback.print_exc()
@@ -885,7 +892,7 @@ def ask_gemini():
             "retry_after": retry_after
         }), 429
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
 
     # Validate request structure
     if not isinstance(data, dict):
@@ -894,16 +901,26 @@ def ask_gemini():
             "request_id": getattr(g, "request_id", None),
         }), 400
 
-    prompt = data.get("prompt", "").strip()
-    model = data.get("model", DEFAULT_MODEL).strip()
+    raw_prompt = data.get("prompt", "")
+    if not isinstance(raw_prompt, str):
+        return jsonify({
+            "error": "Prompt must be a string",
+            "request_id": getattr(g, "request_id", None),
+        }), 400
+    prompt = raw_prompt.strip()
 
     # Validate prompt
     valid, error = _validate_prompt(prompt)
     if not valid:
         return jsonify({"error": error, "request_id": getattr(g, "request_id", None)}), 400
 
-    if not prompt:
-        return jsonify({"error": "Prompt cannot be empty", "request_id": getattr(g, "request_id", None)}), 400
+    raw_model = data.get("model", DEFAULT_MODEL)
+    if not isinstance(raw_model, str):
+        return jsonify({
+            "error": "Invalid model selected",
+            "request_id": getattr(g, "request_id", None),
+        }), 400
+    model = raw_model.strip()
 
     if not is_valid_model(model):
         return jsonify({"error": "Invalid model selected", "request_id": getattr(g, "request_id", None)}), 400
@@ -912,13 +929,13 @@ def ask_gemini():
     # actually chose (never silently substituted).
     g.selected_model = model
     thinking_level = normalize_thinking_level(model, data.get("thinking_level"))
-    print(f"[ask] model={model} thinking={thinking_level} files={len(data.get('files', []))}", flush=True)
 
     # Validate and process uploaded files
     raw_files = data.get("files", [])
     valid_files, file_error = _validate_files(raw_files)
     if file_error:
         return jsonify(file_error), 400
+    print(f"[ask] model={model} thinking={thinking_level} files={len(valid_files)}", flush=True)
 
     history = clean_history(data.get("history"))
 
@@ -964,7 +981,8 @@ def ask_gemini():
                 f"The selected model ({model}) could not read the attached image. "
                 "Choose a multimodal Gemini model in Settings (for example gemini-4-hydrogen or "
                 "gemini-3.6-flash) and send again."
-            )
+            ),
+            "request_id": getattr(g, "request_id", None),
         })
 
     return jsonify({"response": text, "model": model, "request_id": getattr(g, "request_id", None)})
@@ -980,34 +998,69 @@ def ask_docs():
             "retry_after": retry_after
         }), 429
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
 
-    prompt = data.get("prompt", "").strip()
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "Invalid request: body must be a JSON object",
+            "request_id": getattr(g, "request_id", None),
+        }), 400
 
-    if not prompt:
-        return jsonify({"error": "Prompt cannot be empty", "request_id": getattr(g, "request_id", None)}), 400
+    raw_prompt = data.get("prompt", "")
+    if not isinstance(raw_prompt, str):
+        return jsonify({
+            "error": "Prompt must be a string",
+            "request_id": getattr(g, "request_id", None),
+        }), 400
+    prompt = raw_prompt.strip()
+
+    valid, error = _validate_prompt(prompt)
+    if not valid:
+        return jsonify({"error": error, "request_id": getattr(g, "request_id", None)}), 400
 
     style = data.get("style", "auto")
-    custom = data.get("custom", "")
-    model = str(data.get("model", DEFAULT_MODEL)).strip()
+    if not isinstance(style, str):
+        return jsonify({
+            "error": "style must be a string",
+            "request_id": getattr(g, "request_id", None),
+        }), 400
 
-    if not is_valid_model(model):
-        return jsonify({"error_type": "invalid_model", "error": "Please select a valid AI model in Settings."}), 400
+    custom = data.get("custom", "")
+    if not isinstance(custom, str):
+        return jsonify({
+            "error": "custom must be a string",
+            "request_id": getattr(g, "request_id", None),
+        }), 400
+
+    raw_model = data.get("model", DEFAULT_MODEL)
+    if not isinstance(raw_model, str) or not is_valid_model(raw_model.strip()):
+        return jsonify({
+            "error_type": "invalid_model",
+            "error": "Please select a valid AI model in Settings.",
+            "request_id": getattr(g, "request_id", None),
+        }), 400
+    model = raw_model.strip()
+
+    raw_source = data.get("source")
+    if raw_source is not None and not isinstance(raw_source, str):
+        return jsonify({
+            "error": "source must be a string",
+            "request_id": getattr(g, "request_id", None),
+        }), 400
+    source = raw_source or None
+
+    if source and source not in list_sources():
+        source = None
 
     g.selected_model = model
     thinking_level = normalize_thinking_level(model, data.get("thinking_level"))
     print(
         f"[request] model={model} thinking={thinking_level} "
-        f"scope={data.get('source') or 'all documents'} style={style}",
+        f"scope={source or 'all documents'} style={style}",
         flush=True,
     )
 
-    source = data.get("source") or None
-
-    if source and source not in list_sources():
-        source = None
-
-    files = data.get("files", []) or []
+    files = data.get("files", [])
 
     # Validate files
     valid_files, file_error = _validate_files(files)
@@ -1069,7 +1122,8 @@ def ask_docs():
                 f"{unit_label} was recognised, but {', '.join(missing_unit_sources)} is not present "
                 "in the indexed course notes. Check that this PDF is in the data folder and has been "
                 "ingested, or choose a different unit."
-            )
+            ),
+            "request_id": getattr(g, "request_id", None),
         }), 404
 
     if explicit_sources and source and source not in explicit_sources:
@@ -1080,7 +1134,8 @@ def ask_docs():
                 f"Your message asks about {', '.join(explicit_sources)}, but the 'Limit to one PDF' "
                 f"setting in Settings is currently set to {source}. Please either change the PDF filter "
                 "to match, set it back to 'All course PDFs', or remove the unit mention from your message."
-            )
+            ),
+            "request_id": getattr(g, "request_id", None),
         }), 409
 
     print(
