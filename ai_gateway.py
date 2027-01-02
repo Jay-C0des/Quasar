@@ -35,14 +35,14 @@ def _env_float(name, default):
         return default
 
 
-MAX_ATTEMPTS = max(1, min(_env_int("AI_GATEWAY_MAX_ATTEMPTS", 3), 10))
+MAX_ATTEMPTS = max(1, min(_env_int("AI_GATEWAY_MAX_ATTEMPTS", 2), 10))
 FALLBACK_ENABLED = _env_bool("AI_GATEWAY_FALLBACK", True)
 AUTO_ROUTING = _env_bool("AUTO_MODEL_ROUTING", True)
 CB_THRESHOLD = _env_int("AI_CIRCUIT_BREAKER_THRESHOLD", 2)
 CB_COOLDOWN = _env_int("AI_CIRCUIT_BREAKER_COOLDOWN", 60)
 # Optional wall-clock budget across attempts (milliseconds). 0 disables the
 # extra budget; per-attempt provider timeouts still bound each in-flight call.
-TOTAL_TIMEOUT_MS = max(0, _env_int("AI_GATEWAY_TOTAL_TIMEOUT_MS", 0))
+TOTAL_TIMEOUT_MS = max(0, _env_int("AI_GATEWAY_TOTAL_TIMEOUT_MS", 45000))
 
 
 _LOCK = threading.Lock()
