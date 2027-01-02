@@ -259,6 +259,109 @@ class TestGenerationIntegration(unittest.TestCase):
         self.assertEqual(captured["total_timeout_ms"], 45000)
 
 
+class TestKeyRotation(unittest.TestCase):
+    def setUp(self):
+        self._orig_keys = gw._GEMINI_KEYS
+        self._orig_index = gw._KEY_INDEX
+        gw._KEY_HEALTH.clear()
+        gw._GEMINI_KEYS = ["key-one", "key-two"]
+        gw._KEY_INDEX = {1: "key-one", 2: "key-two"}
+
+    def tearDown(self):
+        gw._KEY_HEALTH.clear()
+        gw._GEMINI_KEYS = self._orig_keys
+        gw._KEY_INDEX = self._orig_index
+
+    def _run(self, provider, max_calls=4, total=5000):
+        return gw._run_coordinated(
+            provider,
+            ["gemini-3.8-flash"],
+            min_tier=2,
+            max_calls=max_calls,
+            attempt_timeout_ms=2000,
+            total_timeout_ms=total,
+            selected_model="gemini-3.8-flash",
+            key_slots=[1, 2],
+        )
+
+    def test_primary_auth_fails_secondary_succeeds(self):
+        calls = []
+
+        def provider(model, api_key, timeout_ms):
+            calls.append(api_key)
+            if api_key == "key-one":
+                raise FakeApiError(401, "unauthorized")
+            return "ok"
+
+        res, used = self._run(provider)
+        self.assertEqual(res, "ok")
+        self.assertEqual(calls, ["key-one", "key-two"])
+        self.assertFalse(gw.key_is_healthy(1))
+        self.assertTrue(gw.key_is_healthy(2))
+
+    def test_all_keys_auth_fails_cleanly(self):
+        calls = []
+
+        def provider(model, api_key, timeout_ms):
+            calls.append(api_key)
+            raise FakeApiError(401, "unauthorized")
+
+        with self.assertRaises(FakeApiError):
+            self._run(provider, max_calls=4)
+        self.assertEqual(calls, ["key-one", "key-two"])
+
+    def test_transient_429_rotates_key(self):
+        calls = []
+
+        def provider(model, api_key, timeout_ms):
+            calls.append(api_key)
+            if len(calls) == 1:
+                raise FakeApiError(429, "rate limit")
+            return "ok"
+
+        res, _ = self._run(provider)
+        self.assertEqual(res, "ok")
+        self.assertEqual(calls, ["key-one", "key-two"])
+
+    def test_success_resets_key_health(self):
+        gw.record_key_failure(1, True, "rate_limit")
+        gw.record_key_failure(1, True, "rate_limit")
+        self.assertFalse(gw.key_is_healthy(1))
+        gw.record_key_success(1)
+        self.assertTrue(gw.key_is_healthy(1))
+
+    def test_failed_key_health_recorded(self):
+        gw.record_key_failure(1, False, "auth")
+        self.assertFalse(gw.key_is_healthy(1))
+        self.assertEqual(gw._KEY_HEALTH[1]["failures"], 1)
+
+    def test_no_key_in_exception_or_logs(self):
+        import io
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        with redirect_stdout(out):
+            with self.assertRaises(FakeApiError) as ctx:
+                self._run(lambda model, api_key, timeout_ms: (
+                    (_ for _ in ()).throw(
+                        FakeApiError(401, f"bad key {api_key}")
+                    )
+                ))
+        self.assertNotIn("key-one", out.getvalue())
+        self.assertNotIn("key-one", str(ctx.exception))
+
+
+class TestSdkHeaderOverride(unittest.TestCase):
+    def test_per_request_header_overrides_default_key(self):
+        from google import genai
+        from google.genai import types as gtypes
+        client = genai.Client(api_key="default-key")
+        config = gtypes.GenerateContentConfig()
+        result = gw._apply_request_options(config, "rotated-key", 20000)
+        self.assertEqual(
+            result.http_options.headers["x-goog-api-key"], "rotated-key"
+        )
+
+
 class TestConfig(unittest.TestCase):
     ENV_NAME = "QUASAR_TEST_ENV_BOOL"
 

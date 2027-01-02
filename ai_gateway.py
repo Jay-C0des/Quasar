@@ -17,6 +17,7 @@ import inspect
 import math
 import os
 import random
+import re
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -189,6 +190,14 @@ def record_key_success(slot: int):
 
 def record_key_failure(slot: int, transient: bool = True, kind: Optional[str] = None):
     """Record a key-level failure only for retryable key/provider errors."""
+    if kind == "auth":
+        # An authentication failure is key-specific: mark the slot unhealthy so
+        # it is not probed again immediately, but keep it bounded by cooldown.
+        with _KEY_LOCK:
+            h = _KEY_HEALTH.setdefault(slot, {"failures": 0, "unhealthy_until": 0.0})
+            h["failures"] += 1
+            h["unhealthy_until"] = time.time() + CB_COOLDOWN
+        return
     if kind in (
         "auth",
         "bad_request",
@@ -814,7 +823,28 @@ def _run_coordinated(
                     if key_slots and slot is not None:
                         attempted_slots.add(slot)
 
-                    if kind in _TERMINAL_KINDS:
+                    if kind == "auth":
+                        if key_slots and slot is not None:
+                            record_key_failure(slot, False, "auth")
+                            attempted_slots.add(slot)
+                            if _select_key_slot(key_slots, attempted_slots) is not None:
+                                continue
+                        raise
+
+                    if kind == "forbidden":
+                        # Model-level permission denial is not recoverable by
+                        # key rotation unless the error names a key/credential.
+                        key_specific = bool(
+                            re.search(r"\b(api[ -]?key|credential|authentication)\b",
+                                      str(exc).lower())
+                        )
+                        if (key_slots and slot is not None and key_specific
+                                and _select_key_slot(key_slots, attempted_slots) is not None):
+                            attempted_slots.add(slot)
+                            continue
+                        raise
+
+                    if kind in ("bad_request", "empty"):
                         raise
 
                     if kind == "timeout":
