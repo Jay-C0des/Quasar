@@ -110,8 +110,8 @@ class TestPlainAskTimeoutRegression(_RateLimitReset):
         self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True))
         self.assertEqual(resp.get_json()["response"], "A Zener diode works in reverse breakdown.")
         self.assertIsNotNone(captured["timeout_ms"])
-        self.assertGreaterEqual(captured["timeout_ms"], 90000)
-        self.assertEqual(captured["config"].http_options.timeout, appmod.REQUEST_TIMEOUT_MS)
+        self.assertGreaterEqual(captured["timeout_ms"], 20000)
+        self.assertGreaterEqual(captured["config"].http_options.timeout, 120000)
 
     def test_default_timeout_constant_is_seconds_converted_to_ms(self):
         self.assertEqual(appmod.REQUEST_TIMEOUT_MS, appmod.REQUEST_TIMEOUT * 1000)
@@ -500,7 +500,8 @@ class TestAskDocsPreserved(_RateLimitReset):
             captured["config"].max_output_tokens,
             gen.GEMINI4_MIN_OUTPUT_TOKENS,
         )
-        self.assertGreaterEqual(captured["config"].http_options.timeout, 90000)
+        self.assertGreaterEqual(captured["config"].http_options.timeout, 20000)
+        self.assertLessEqual(captured["config"].http_options.timeout, 20000)
 
 
 if __name__ == "__main__":

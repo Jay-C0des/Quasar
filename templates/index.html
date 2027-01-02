@@ -251,6 +251,81 @@
         .md ul, .md ol { padding-left: 1.5rem; }
         .md { min-width: 0; }
 
+        /* Progressive reveal + code blocks */
+        .md pre {
+            position: relative;
+            margin: 0.75rem 0;
+            border-radius: 0.65rem;
+        }
+        .md pre code {
+            display: block;
+            overflow-x: auto;
+            white-space: pre;
+            padding: 0.85rem 1rem;
+        }
+        .code-copy {
+            position: absolute;
+            top: 0.5rem;
+            right: 0.5rem;
+            opacity: 0;
+            transition: opacity 0.15s ease;
+            background: rgba(15, 17, 22, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #e5e7eb;
+            font-size: 0.7rem;
+            border-radius: 0.4rem;
+            padding: 0.3rem 0.5rem;
+            cursor: pointer;
+        }
+        .md pre:hover .code-copy,
+        .code-copy:focus-visible {
+            opacity: 1;
+        }
+        .code-copy.copied {
+            opacity: 1;
+            color: #86efac;
+        }
+        .reveal-skip {
+            display: inline-block;
+            margin: 0.25rem 0 0.75rem;
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            background: none;
+            border: none;
+            padding: 0;
+            cursor: pointer;
+            text-decoration: underline;
+        }
+        .reveal-skip:hover {
+            color: var(--text);
+        }
+        .jump-latest {
+            position: fixed;
+            right: 1.25rem;
+            bottom: 6.5rem;
+            z-index: 40;
+            background: var(--panel, #1b1e24);
+            color: var(--text);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 999px;
+            padding: 0.45rem 0.8rem;
+            font-size: 0.78rem;
+            cursor: pointer;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+        }
+        .bubble.is-revealing {
+            min-height: 1.5em;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .code-copy,
+            .bubble,
+            .msg,
+            .assistant-bubble {
+                transition: none !important;
+                animation: none !important;
+            }
+        }
+
         .md p, .md li {
             overflow-wrap: break-word;
             word-break: normal;
@@ -938,11 +1013,6 @@
                     </select>
                 </div>
 
-                <div id="thinkingBox">
-                    <label class="form-label text-secondary mb-1">Thinking 🧠</label>
-                    <select class="form-select" id="thinkingSelect"></select>
-                </div>
-
                 <div id="styleBox" style="display:none">
                     <label class="form-label text-secondary mb-1">Style ✍️</label>
                     <select class="form-select" id="styleSelect">
@@ -1074,37 +1144,7 @@ function modelSpec(apiId) {
     return MODEL_REGISTRY.find(m => m.api_id === apiId) || null;
 }
 
-function populateThinkingLevels(preferred) {
-    const sel = $("thinkingSelect");
-    if (!sel) return;
-    const spec = modelSpec($("modelSelect").value);
-    const levels = (spec && spec.thinking_levels) || [];
-    const fallback = (spec && spec.default_thinking_level) || null;
-    sel.innerHTML = "";
-    for (const level of levels) {
-        const opt = document.createElement("option");
-        opt.value = level;
-        opt.textContent = THINKING_LABELS[level] || level;
-        sel.appendChild(opt);
-    }
-    const target = levels.includes(preferred) ? preferred : fallback;
-    if (target && levels.includes(target)) sel.value = target;
-    sel.disabled = levels.length === 0;
-}
 
-mermaid.initialize({ startOnLoad: false, theme: "dark" });
-marked.setOptions({ breaks: true });
-
-/* ---------- Constants and storage helpers ---------- */
-const LS_CHATS = "quasar_chats_v1";
-const LS_ACTIVE = "quasar_active_v1";
-const LS_SETTINGS = "quasar_settings_v1";
-const MAX_CHATS = 50;
-const HISTORY_TURNS = 6;
-
-const ALLOWED_EXT = ["png", "jpg", "jpeg", "pdf"];
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const MAX_FILES = 10;
 
 function lsGet(key, fallback) {
     try {
@@ -1806,6 +1846,107 @@ function buildThinking() {
     return wrap;
 }
 
+function enhanceCodeBlocks(root) {
+    if (!root) return;
+    root.querySelectorAll("pre").forEach((pre) => {
+        if (pre.dataset.codeReady) return;
+        pre.dataset.codeReady = "true";
+        const code = pre.querySelector("code");
+        if (!code) return;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "code-copy";
+        btn.textContent = "Copy";
+        btn.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard.writeText(code.innerText);
+                btn.textContent = "Copied";
+                btn.classList.add("copied");
+            } catch (e) {
+                btn.textContent = "Copy failed";
+            }
+            setTimeout(() => {
+                btn.textContent = "Copy";
+                btn.classList.remove("copied");
+            }, 1500);
+        });
+        pre.appendChild(btn);
+    });
+}
+
+function isNearBottom() {
+    const box = $("messages");
+    return box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+}
+
+function scrollToBottom(force = false) {
+    const box = $("messages");
+    if (force || isNearBottom()) {
+        box.scrollTop = box.scrollHeight;
+    }
+}
+
+function showJumpToLatest() {
+    let btn = document.getElementById("jumpLatest");
+    if (btn) return btn;
+    btn = document.createElement("button");
+    btn.id = "jumpLatest";
+    btn.type = "button";
+    btn.className = "jump-latest";
+    btn.textContent = "Jump to latest";
+    btn.addEventListener("click", () => {
+        scrollToBottom(true);
+        btn.style.display = "none";
+    });
+    document.body.appendChild(btn);
+    return btn;
+}
+
+function revealAssistantMessage(mdEl, fullText, messageObj) {
+    const skip = document.createElement("button");
+    skip.type = "button";
+    skip.className = "reveal-skip";
+    skip.textContent = "Show full response";
+    mdEl.appendChild(skip);
+    skip.addEventListener("click", () => finishReveal());
+
+    const reduce = window.matchMedia
+        && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) {
+        mdEl.innerHTML = renderMarkdown(fullText);
+        enhanceCodeBlocks(mdEl.querySelector(".md") || mdEl);
+        messageObj.text = fullText;
+        if (skip.parentNode) skip.remove();
+        return;
+    }
+
+    const total = fullText.length;
+    const chunk = Math.max(24, Math.min(90, Math.ceil(total / 45)));
+    let pos = 0;
+    let done = false;
+
+    function finishReveal() {
+        if (done) return;
+        done = true;
+        clearInterval(timer);
+        mdEl.innerHTML = renderMarkdown(fullText);
+        enhanceCodeBlocks(mdEl.querySelector(".md") || mdEl);
+        messageObj.text = fullText;
+        if (skip.parentNode) skip.remove();
+        scrollToBottom();
+    }
+
+    const timer = setInterval(() => {
+        pos = Math.min(total, pos + chunk);
+        mdEl.innerHTML = renderMarkdown(fullText.slice(0, pos));
+        if (pos >= total) finishReveal();
+    }, 18);
+
+    if (window.innerHeight && !isNearBottom()) {
+        finishReveal();
+    }
+}
+
 function renderMessages() {
     const box = $("messages");
 
@@ -1885,7 +2026,6 @@ function saveSettings() {
         mode: $("modeSelect").value,
         style: $("styleSelect").value,
         model: $("modelSelect").value,
-        thinking: $("thinkingSelect") ? $("thinkingSelect").value : null,
         source: $("sourceSelect").value,
         custom: $("customText").value,
         theme: document.body.dataset.theme || "dark",
@@ -1899,9 +2039,6 @@ function loadSettings() {
     setSelect($("modeSelect"), s.mode);
     setSelect($("styleSelect"), s.style);
     setSelect($("modelSelect"), s.model);
-    // Populate thinking levels for the (possibly restored) model, then apply
-    // the saved level when the model still supports it.
-    populateThinkingLevels(s.thinking);
     applyAppearance(s.theme || "dark", s.accent || "purple");
 
     if (typeof s.custom === "string") {
@@ -1941,14 +2078,12 @@ function updateSettingsUI() {
         if (id === "modelSelect") {
             // Repopulate the thinking levels for the newly selected model before
             // the settings are saved, so only supported levels are offered.
-            populateThinkingLevels(null);
-        }
+            
         updateSettingsUI();
         saveSettings();
     })
 );
 
-$("thinkingSelect").addEventListener("change", saveSettings);
 
 $("customText").addEventListener("input", saveSettings);
 
@@ -2331,7 +2466,8 @@ async function send() {
 
     const mode = $("modeSelect").value;
     const model = $("modelSelect").value;
-    const thinkingLevel = $("thinkingSelect") ? $("thinkingSelect").value : null;
+    # Thinking UI removed - use default MEDIUM level for SDK compatibility
+    const thinkingLevel = "MEDIUM";
     const style = $("styleSelect").value;
     const custom = $("customText").value;
     const source = $("sourceSelect").value;
@@ -2475,7 +2611,14 @@ async function send() {
         saveChats();
 
         if (activeId === target.id) {
-            renderAll();
+            if (reply.error) {
+                renderAll();
+            } else {
+                const el = buildMessage(reply);
+                const mdEl = el.querySelector(".md");
+                $("messages").appendChild(el);
+                revealAssistantMessage(mdEl, reply.text, reply);
+            }
         } else {
             renderSidebar();
         }
@@ -2500,6 +2643,15 @@ document.addEventListener("mousemove", (e) => {
     document.body.style.backgroundImage =
         `radial-gradient(circle at ${x}% ${y}%, rgba(${accentRgb}, 0.18) 0%, var(--page-bg) 52%)`;
 });
+
+window.addEventListener("scroll", () => {
+    const btn = document.getElementById("jumpLatest");
+    if (!btn) return;
+    const box = $("messages");
+    btn.style.display =
+        (box.scrollHeight - box.scrollTop - box.clientHeight > 180)
+            ? "block" : "none";
+}, { passive: true });
 
 /* ---------- Start ---------- */
 loadSettings();
