@@ -16,7 +16,7 @@ from google.genai import types
 
 import model_registry as reg
 import latency
-from ai_gateway import generate as gw_generate, fallback_chain, classify_complexity, AUTO_ROUTING, FALLBACK_ENABLED
+from ai_gateway import generate as gw_generate, fallback_chain, classify_complexity, AUTO_ROUTING, FALLBACK_ENABLED, ATTEMPT_TIMEOUT, TOTAL_TIMEOUT_MS
 from model_registry import (
     THINKING_LOW,
     default_model_id,
@@ -694,7 +694,7 @@ def _generate(prompt, model, temperature, max_tokens, timeout=50000, image_files
         if not models:
             models = [model]
 
-    def call_fn(m):
+    def call_fn(m, timeout_ms=None):
         parts = [types.Part(text=prompt)]
         for f in image_files or []:
             if f.get("fileData") and f.get("fileMime"):
@@ -702,11 +702,12 @@ def _generate(prompt, model, temperature, max_tokens, timeout=50000, image_files
                     data=base64.b64decode(f["fileData"]),
                     mime_type=f["fileMime"],
                 ))
+        effective_timeout = int(timeout_ms) if timeout_ms is not None else int(timeout)
         try:
             response = client.models.generate_content(
                 model=m,
                 contents=[types.Content(role="user", parts=parts)],
-                config=_build_config(m, temperature, max_tokens, timeout,
+                config=_build_config(m, temperature, max_tokens, effective_timeout,
                                      thinking_level=thinking_level),
             )
         except Exception as exc:
@@ -719,7 +720,12 @@ def _generate(prompt, model, temperature, max_tokens, timeout=50000, image_files
     gen_start = time.perf_counter()
     effective_thinking = normalize_thinking_level(model, thinking_level) if supports_thinking(model) else None
     try:
-        text, used = gw_generate(call_fn, models, min_tier=min_tier)
+        text, used = gw_generate(
+            call_fn, models,
+            min_tier=min_tier,
+            attempt_timeout_ms=ATTEMPT_TIMEOUT * 1000,
+            total_timeout_ms=TOTAL_TIMEOUT_MS,
+        )
     except Exception as exc:
         latency.log_stage(
             "generation",

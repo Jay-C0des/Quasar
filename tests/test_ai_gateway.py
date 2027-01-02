@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -86,7 +87,7 @@ class TestGenerate(unittest.TestCase):
     def test_fallback_on_429(self):
         calls = []
 
-        def call_fn(model):
+        def call_fn(model, timeout_ms=None):
             calls.append(model)
             if model == "gemini-4-hydrogen":
                 raise FakeApiError(429, "rate")
@@ -94,7 +95,7 @@ class TestGenerate(unittest.TestCase):
 
         models = ["gemini-4-hydrogen", "gemini-3.8-flash"]
         # make call_fn succeed on second
-        def cf(model):
+        def cf(model, timeout_ms=None):
             calls.append(model)
             if len(calls) == 1:
                 raise FakeApiError(429, "rate")
@@ -105,7 +106,7 @@ class TestGenerate(unittest.TestCase):
         self.assertEqual(used, "gemini-3.8-flash")
 
     def test_auth_raises(self):
-        def cf(model):
+        def cf(model, timeout_ms=None):
             raise FakeApiError(401, "auth")
         with self.assertRaises(FakeApiError):
             gw.generate(cf, ["gemini-4-hydrogen"], min_tier=3)
@@ -115,7 +116,7 @@ class TestGenerate(unittest.TestCase):
         # reload not needed; gw.MAX_ATTEMPTS fixed at import; patch
         gw.MAX_ATTEMPTS = 1
 
-        def cf(model):
+        def cf(model, timeout_ms=None):
             raise FakeApiError(503, "svc")
         with self.assertRaises(FakeApiError):
             gw.generate(cf, ["gemini-4-hydrogen", "gemini-3.8-flash"], min_tier=2)
@@ -128,7 +129,7 @@ class TestImageFallback(unittest.TestCase):
         files = [{"fileData": "Zm9v", "fileMime": "image/png"}]
         seen = []
 
-        def call_fn(model):
+        def call_fn(model, timeout_ms=None):
             seen.append((model, files))
             if len(seen) == 1:
                 exc = FakeApiError(400, "does not support image input")
@@ -146,13 +147,111 @@ class TestImageFallback(unittest.TestCase):
         gw._HEALTH.clear()
         files = [{"fileData": "Zm9v", "fileMime": "image/png"}]
 
-        def call_fn(model):
+        def call_fn(model, timeout_ms=None):
             exc = FakeApiError(400, "does not support image input")
             exc.image_incompatible = True
             raise exc
 
         with self.assertRaises(FakeApiError):
             gw.generate(call_fn, ["gemini-3.5-flash-lite"], min_tier=1)
+
+
+class TestDeadlines(unittest.TestCase):
+    def setUp(self):
+        gw._HEALTH.clear()
+
+    def tearDown(self):
+        gw._HEALTH.clear()
+
+    def test_effective_timeout_never_exceeds_budget(self):
+        seen = []
+
+        def cf(model, timeout_ms=None):
+            seen.append(timeout_ms)
+            return "ok"
+
+        gw.generate(cf, ["gemini-4-hydrogen"], min_tier=2,
+                   attempt_timeout_ms=20000, total_timeout_ms=10000)
+        self.assertLessEqual(seen[0], 10000)
+
+    def test_total_budget_limits_second_attempt(self):
+        calls = []
+
+        def cf(model, timeout_ms=None):
+            calls.append(model)
+            if len(calls) == 1:
+                time.sleep(0.12)
+                raise FakeApiError(504, "timeout")
+            return "ok"
+
+        with self.assertRaises(FakeApiError):
+            gw.generate(cf, ["gemini-4-hydrogen", "gemini-3.8-flash"], min_tier=2,
+                       attempt_timeout_ms=2000, total_timeout_ms=100)
+        self.assertEqual(calls, ["gemini-4-hydrogen"])
+
+    def test_disabled_total_uses_attempt_timeout(self):
+        seen = []
+
+        def cf(model, timeout_ms=None):
+            seen.append(timeout_ms)
+            return "ok"
+
+        gw.generate(cf, ["gemini-4-hydrogen"], min_tier=2,
+                   attempt_timeout_ms=20000, total_timeout_ms=0)
+        self.assertEqual(seen[0], 20000)
+
+    def test_primary_timeout_fallback_success(self):
+        calls = []
+
+        def cf(model, timeout_ms=None):
+            calls.append((model, timeout_ms))
+            if len(calls) == 1:
+                raise FakeApiError(504, "timeout")
+            return "ok"
+
+        res, used = gw.generate(cf, ["gemini-4-hydrogen", "gemini-3.8-flash"], min_tier=2,
+                               attempt_timeout_ms=2000, total_timeout_ms=5000)
+        self.assertEqual(res, "ok")
+        self.assertEqual(used, "gemini-3.8-flash")
+        self.assertEqual(len(calls), 2)
+
+    def test_both_timeouts(self):
+        def cf(model, timeout_ms=None):
+            raise FakeApiError(504, "timeout")
+
+        with self.assertRaises(FakeApiError):
+            gw.generate(cf, ["gemini-4-hydrogen", "gemini-3.8-flash"], min_tier=2,
+                       attempt_timeout_ms=2000, total_timeout_ms=5000)
+
+    def test_permanent_error_no_retry(self):
+        calls = []
+
+        def cf(model, timeout_ms=None):
+            calls.append(model)
+            raise FakeApiError(401, "auth")
+
+        with self.assertRaises(FakeApiError):
+            gw.generate(cf, ["gemini-4-hydrogen", "gemini-3.8-flash"], min_tier=2,
+                       attempt_timeout_ms=2000, total_timeout_ms=5000)
+        self.assertEqual(len(calls), 1)
+
+
+class TestGenerationIntegration(unittest.TestCase):
+    def test_question_generation_passes_deadlines(self):
+        captured = {}
+
+        def fake_gw(call_fn, models, **kwargs):
+            captured.update(kwargs)
+            return "ok", "gemini-4-hydrogen"
+
+        with mock.patch.object(step5_generate, "gw_generate", side_effect=fake_gw), \
+             mock.patch.object(step5_generate, "fallback_chain",
+                               return_value=["gemini-4-hydrogen"]):
+            step5_generate._generate(
+                "prompt", "gemini-4-hydrogen", 0.2, 1000, timeout=90000, min_tier=3
+            )
+        self.assertEqual(captured["attempt_timeout_ms"], 20000)
+        self.assertEqual(captured["total_timeout_ms"], 45000)
 
 
 class TestConfig(unittest.TestCase):

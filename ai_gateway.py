@@ -1,6 +1,7 @@
 """Central AI gateway for Quasar."""
 from __future__ import annotations
 
+import inspect
 import os
 import random
 import threading
@@ -42,6 +43,8 @@ CB_THRESHOLD = _env_int("AI_CIRCUIT_BREAKER_THRESHOLD", 2)
 CB_COOLDOWN = _env_int("AI_CIRCUIT_BREAKER_COOLDOWN", 60)
 # Optional wall-clock budget across attempts (milliseconds). 0 disables the
 # extra budget; per-attempt provider timeouts still bound each in-flight call.
+ATTEMPT_TIMEOUT = max(1, min(_env_int("AI_GATEWAY_ATTEMPT_TIMEOUT", 20), 300))
+ATTEMPT_TIMEOUT_MS = ATTEMPT_TIMEOUT * 1000
 TOTAL_TIMEOUT_MS = max(0, _env_int("AI_GATEWAY_TOTAL_TIMEOUT_MS", 45000))
 
 
@@ -226,35 +229,43 @@ def fallback_chain(min_tier, requested_model=None, has_images=False):
     return eligible
 
 
+def _call_with_timeout(call_fn, model, timeout_ms):
+    """Call a generation callback, forwarding the deadline when supported."""
+    try:
+        params = [
+            p for p in inspect.signature(call_fn).parameters.values()
+            if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+        ]
+    except (TypeError, ValueError):
+        return call_fn(model)
+    if len(params) >= 2:
+        return call_fn(model, timeout_ms)
+    return call_fn(model)
+
+
 def generate(
     call_fn: Callable,
     models: List[str],
     min_tier: int = 2,
     max_attempts: int = None,
+    attempt_timeout_ms: int = None,
+    total_timeout_ms: int = None,
 ) -> Any:
-    """Generate content with retry and fallback logic.
-    
-    Implements bounded provider-aware retry handling with:
-    - Exponential backoff with jitter on timeout errors
-    - Maximum attempt limits
-    - Distinction between retryable and non-retryable errors
-    - Controlled recovery probe for circuit-breaker state
-    
-    Args:
-        call_fn: Function that takes a model name and returns response text
-        models: List of model IDs to attempt, in order
-        min_tier: Minimum capability tier required
-        max_attempts: Maximum number of attempts per model (uses AI_GATEWAY_MAX_ATTEMPTS if None)
-    
-    Returns:
-        Tuple of (response_text, used_model)
-    
-    Raises:
-        Last exception if all attempts fail, or RuntimeError if no eligible model available
+    """Generate content with bounded retry and deadline propagation.
+
+    ``attempt_timeout_ms`` and ``total_timeout_ms`` are optional overrides for
+    testing. When omitted, the configured AI_GATEWAY_ATTEMPT_TIMEOUT and
+    AI_GATEWAY_TOTAL_TIMEOUT_MS values are used (0 disables the gateway total
+    budget, but the per-attempt provider timeout still applies).
     """
     if max_attempts is None:
         max_attempts = MAX_ATTEMPTS
     max_attempts = max(1, min(int(max_attempts), 10))
+
+    if total_timeout_ms is None:
+        total_timeout_ms = TOTAL_TIMEOUT_MS
+    if attempt_timeout_ms is None:
+        attempt_timeout_ms = ATTEMPT_TIMEOUT * 1000
 
     last_exc = None
     attempts = 0
@@ -264,17 +275,23 @@ def generate(
     for model in models:
         if attempts >= max_attempts:
             break
-        if TOTAL_TIMEOUT_MS > 0 and latency.elapsed_ms(started) >= TOTAL_TIMEOUT_MS:
-            latency.log_stage(
-                "fallback_budget",
-                latency.elapsed_ms(started),
-                success=False,
-                model=model,
-                selected_model=selected_model,
-                attempts=attempts,
-                timeout_ms=TOTAL_TIMEOUT_MS,
-            )
-            break
+        if total_timeout_ms > 0:
+            remaining_ms = total_timeout_ms - latency.elapsed_ms(started)
+            if remaining_ms <= 0:
+                latency.log_stage(
+                    "fallback_budget",
+                    latency.elapsed_ms(started),
+                    success=False,
+                    model=model,
+                    selected_model=selected_model,
+                    attempts=attempts,
+                    total_timeout_ms=total_timeout_ms,
+                    remaining_ms=0,
+                    skipped_reason="budget_exhausted",
+                )
+                break
+        else:
+            remaining_ms = None
 
         probe_reserved = False
         if not is_healthy(model):
@@ -286,9 +303,12 @@ def generate(
             probe_reserved = True
 
         attempt_start = time.perf_counter()
+        effective_ms = attempt_timeout_ms
+        if remaining_ms is not None:
+            effective_ms = min(effective_ms, remaining_ms)
         try:
             attempts += 1
-            result = call_fn(model)
+            result = _call_with_timeout(call_fn, model, effective_ms)
             record_success(model)
             latency.log_stage(
                 "fallback_attempt",
@@ -299,6 +319,8 @@ def generate(
                 attempt=attempts,
                 max_attempts=max_attempts,
                 recovery_probe=probe_reserved,
+                effective_timeout_ms=effective_ms,
+                remaining_ms=remaining_ms,
             )
             if probe_reserved:
                 with _LOCK:
@@ -318,6 +340,8 @@ def generate(
                 recovery_probe=probe_reserved,
                 error_kind=kind,
                 transient=transient,
+                effective_timeout_ms=effective_ms,
+                remaining_ms=remaining_ms,
             )
             record_failure(model, transient, kind)
             last_exc = exc
@@ -326,7 +350,10 @@ def generate(
             if kind == "timeout":
                 # Exponential backoff with jitter for timeout errors
                 delay = 0.2 + random.random() * 0.3
-                time.sleep(delay)
+                if remaining_ms is not None:
+                    delay = min(delay, max(0.0, (remaining_ms - 50) / 1000.0))
+                if delay > 0:
+                    time.sleep(delay)
             # For other transient errors, continue without delay (or could add backoff)
             # The loop will try the next model
             continue
