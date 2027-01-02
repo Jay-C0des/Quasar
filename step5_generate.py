@@ -647,13 +647,16 @@ SUMMARY:"""
 
 
 def _build_config(model, temperature, max_tokens, timeout, thinking_level=None,
-                  response_mime_type=None, attempts=1):
+                  response_mime_type=None, attempts=1, system_instruction=None):
     """Build a GenerateContentConfig appropriate for the selected model.
 
     * Gemini 4 ignores ``temperature`` / ``top_p`` / ``top_k`` and rejects the
       legacy ``thinking_budget`` / ``MINIMAL`` settings, so sampling parameters
       are omitted and only a valid ``thinking_level`` is sent.
     * Gemini 3 keeps its existing sampling behaviour and thinking support.
+    * ``temperature=None`` leaves sampling unset (used by the plain endpoint,
+      which historically did not send a temperature).
+    * ``timeout`` is in milliseconds, matching ``types.HttpOptions.timeout``.
     """
     # Gemini 4 thinking consumes the output budget: enforce a floor so there is
     # always room for the final answer after reasoning.
@@ -666,7 +669,9 @@ def _build_config(model, temperature, max_tokens, timeout, thinking_level=None,
             retry_options=types.HttpRetryOptions(attempts=attempts),
         ),
     }
-    if supports_sampling_params(model):
+    if system_instruction:
+        config_kwargs["system_instruction"] = system_instruction
+    if temperature is not None and supports_sampling_params(model):
         config_kwargs["temperature"] = temperature
     if response_mime_type:
         config_kwargs["response_mime_type"] = response_mime_type
